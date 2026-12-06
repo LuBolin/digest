@@ -1,13 +1,16 @@
-"""Claude calls: pick which video moments to look at, then write the digest entry."""
+"""Claude calls, through the Claude Code CLI on this PC (your subscription): pick video moments, write the entry."""
 import base64
+import glob
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 from typing import Literal, Optional
 
-import anthropic
 from pydantic import BaseModel
 
 from sources import mmss
-
-client = anthropic.Anthropic()  # ANTHROPIC_API_KEY, or an `ant auth login` profile
 
 
 class Moment(BaseModel):
@@ -83,22 +86,38 @@ def transcript_text(item):
     return "\n".join(f"[{mmss(t)}] {line}" for t, line in item.transcript)
 
 
+def claude_exe():
+    """CLAUDE_BIN, a standalone claude.exe on PATH, or the copy bundled with the desktop app (newest)."""
+    bundled = glob.glob(os.path.expandvars(r"%APPDATA%\Claude\claude-code\*\*\claude.exe"))
+    exe = os.environ.get("CLAUDE_BIN") or shutil.which("claude.exe") or (max(bundled, key=os.path.getmtime) if bundled else None)
+    if not exe:
+        raise RuntimeError("Claude Code CLI not found: install it or set CLAUDE_BIN")
+    return exe
+
+
 def call(model, system, content, schema, effort):
-    r = client.beta.messages.parse(
-        model=model,
-        max_tokens=16000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # if the model declines, the API retries on a fallback model
-        system=system,
-        messages=[{"role": "user", "content": content}],
-        output_format=schema,
-        output_config={"effort": effort},
-    )
-    if r.stop_reason == "refusal":
-        raise RuntimeError(f"Claude declined to summarize this ({getattr(r.stop_details, 'category', None)})")
-    if r.stop_reason == "max_tokens" or r.parsed_output is None:
-        raise RuntimeError(f"Claude returned no usable summary (stop: {r.stop_reason})")
-    return r.parsed_output
+    """One headless Claude Code turn: no tools, MCP servers, settings or project files; output must match schema."""
+    args = [
+        claude_exe(), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--setting-sources", "",
+        "--no-session-persistence", "--model", model, "--effort", effort,
+        "--json-schema", json.dumps(schema.model_json_schema()),
+    ]
+    message = {"type": "user", "message": {"role": "user", "content": content}}
+    r = subprocess.run(args, input=json.dumps(message) + "\n", capture_output=True, text=True, encoding="utf-8",
+                       timeout=900, cwd=tempfile.gettempdir())  # empty cwd: no CLAUDE.md or repo context
+    result = None
+    for line in r.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") == "result":
+            result = event
+    if not result or result.get("is_error") or result.get("structured_output") is None:
+        why = (result or {}).get("result") or r.stderr.strip()[:300] or f"exit code {r.returncode}"
+        raise RuntimeError(f"Claude returned no usable summary: {why}")
+    return schema.model_validate(result["structured_output"])
 
 
 def pick_moments(item, model):

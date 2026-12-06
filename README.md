@@ -15,10 +15,15 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
+Claude runs through the Claude Code CLI on this PC, on your Claude subscription. Sign it in once:
+
+```powershell
+claude auth login
+```
+
 Settings live in `%USERPROFILE%\.digest.env`, outside the repo:
 
 ```
-ANTHROPIC_API_KEY=sk-ant-...
 DIGEST_REPO=LuBolin/digest
 # Optional
 DASHSCOPE_API_KEY=sk-...               # Qwen Omni watches videos (~$0.08/hour of video); without it, local Whisper
@@ -26,6 +31,7 @@ QWEN_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1   # your Mo
 COOKIES_FILE=C:\path\to\cookies.txt   # Netscape cookies.txt for Bilibili / Xiaohongshu logins
 COOKIES_BROWSER=firefox                # or read cookies from a browser (Chrome on Windows doesn't work)
 DIGEST_MODEL=claude-opus-5-5
+CLAUDE_BIN=C:\path\to\claude.exe       # default: claude.exe on PATH, else the copy bundled with the desktop app
 DIGEST_LANG=English
 WHISPER_MODEL=large-v3-turbo
 ```
