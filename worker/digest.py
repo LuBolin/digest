@@ -1,0 +1,233 @@
+"""Digest worker: turns your open GitHub issues (one link each) into entries on the Digest page.
+
+    python worker/digest.py              run forever: process open issues, then check every minute
+    python worker/digest.py --once       process what's open now, then exit
+    python worker/digest.py --url LINK   try one link locally; touches neither GitHub nor git
+
+Settings come from ~/.digest.env (or the file DIGEST_ENV names), never from this repo.
+"""
+import argparse
+import json
+import logging
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import traceback
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import qwen  # noqa: E402
+import sources  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+STATE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "digest"
+POLL_SECONDS = 60  # shortcut: plain polling, ~60 API calls an hour; use ETags if that ever matters
+log = logging.getLogger("digest")
+
+
+def load_env(path):
+    """KEY=value lines into os.environ (existing variables win)."""
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.strip().partition("=")
+            if sep and not key.startswith("#"):
+                os.environ.setdefault(key.strip(), value.strip().strip('"'))
+
+
+load_env(Path(os.environ.get("DIGEST_ENV", Path.home() / ".digest.env")))
+REPO = os.environ.get("DIGEST_REPO", "LuBolin/digest")
+OWNER = REPO.split("/")[0]
+SITE = f"https://{OWNER.lower()}.github.io/{REPO.split('/')[1]}/"
+MODEL = os.environ.get("DIGEST_MODEL", "claude-opus-5-5")
+LANG = os.environ.get("DIGEST_LANG", "English")
+COOKIES = os.environ.get("COOKIES_BROWSER") or None
+WHISPER = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def gh(path, *args):
+    """GitHub REST call through the gh CLI, which holds the login."""
+    out = subprocess.run(["gh", "api", path, *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return json.loads(out) if out.strip() else None
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout
+
+
+def labels(issue):
+    return {lab["name"] for lab in issue["labels"]}
+
+
+def set_label(n, add=None, remove=None):
+    if add:
+        gh(f"repos/{REPO}/issues/{n}/labels", "-f", f"labels[]={add}")
+    if remove:
+        subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{REPO}/issues/{n}/labels/{remove}"], capture_output=True)
+
+
+def open_issues():
+    items = gh(f"repos/{REPO}/issues?state=open&creator={OWNER}&sort=created&direction=asc&per_page=100")
+    return [i for i in items if "pull_request" not in i and not labels(i) & {"failed", "status"}]
+
+
+def heartbeat():
+    """The page reads this issue to show whether the PC worker is online."""
+    found = gh(f"repos/{REPO}/issues?state=open&labels=status&creator={OWNER}")
+    if found:
+        gh(f"repos/{REPO}/issues/{found[0]['number']}", "-X", "PATCH", "-f", f"body={now()}")
+    else:
+        gh(f"repos/{REPO}/issues", "-f", "title=Worker status", "-f", f"body={now()}", "-f", "labels[]=status")
+
+
+def build_entry(url, note, work, n, added):
+    import summarize  # imported late so --help works without an API key
+
+    item = sources.fetch(url, work, COOKIES)
+    frames = []
+    moments = []
+    if item.video:
+        item.transcript = qwen.watch(item.video, work / "qwen") or sources.transcribe(item.video, WHISPER)
+        if item.transcript:
+            moments = [{"t": int(m.t), "caption": m.caption} for m in summarize.pick_moments(item, MODEL)]
+        elif item.duration:  # no speech: look at evenly spaced frames
+            moments = [{"t": int(item.duration * k / 7), "caption": ""} for k in range(1, 7)]
+        frames = sources.grab_frames(item.video, [m["t"] for m in moments], work / "frames")
+    s = summarize.summarize(item, note, frames, MODEL, LANG)
+    got = {t for t, _ in frames}
+    return {
+        "n": n,
+        "url": url,
+        "source": item.source,
+        "author": item.author,
+        "duration": item.duration,
+        "thumb": item.thumb,
+        "note": note,
+        "added": added,
+        "processed": now(),
+        **s.model_dump(),
+        "moments": [m for m in moments if m["t"] in got],
+    }
+
+
+def publish(entry, work):
+    n = entry["n"]
+    frame_dir = DOCS / "entries" / str(n)
+    shutil.rmtree(frame_dir, ignore_errors=True)
+    if (work / "frames").exists():
+        shutil.copytree(work / "frames", frame_dir)
+    (DOCS / "entries" / f"{n}.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_index(entry)
+    git("add", "docs/data", "docs/entries")
+    git("commit", "-m", f"digest #{n}: {entry['title'][:60]}", "--", "docs/data", "docs/entries")
+    git("pull", "--rebase", "--autostash")
+    git("push")
+
+
+def write_index(entry):
+    """docs/data/index.json: one short row per entry, newest first."""
+    path = DOCS / "data" / "index.json"
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    row = {k: entry[k] for k in ("n", "title", "source", "added", "processed", "duration")}
+    row["verdict"] = entry["verdict"]["text"]
+    row["kinds"] = sorted({t["type"] for t in entry["takeaways"]})
+    rows = [r for r in rows if r["n"] != entry["n"]] + [row]
+    rows.sort(key=lambda r: r["added"], reverse=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def comment_body(e):
+    lines = [f"**{e['title']}**", "", f"{e['verdict']['text']}", "", e["tldr"], ""]
+    for t in e["takeaways"]:
+        at = f" ({sources.mmss(t['t'])})" if t["t"] is not None else ""
+        lines.append(f"- **{t['type'].title()}**: {t['text']}{at}")
+    lines += ["", f"{SITE}#/e/{e['n']}"]
+    return "\n".join(lines)
+
+
+def process(issue):
+    n = issue["number"]
+    body = issue.get("body") or ""
+    url = sources.find_url(issue["title"]) or sources.find_url(body)
+    work = STATE / "work" / str(n)
+    try:
+        if not url:
+            raise RuntimeError("No link found in the issue")
+        note = body.replace(url, "").strip()
+        log.info("#%s: %s", n, url)
+        set_label(n, add="processing")
+        shutil.rmtree(work, ignore_errors=True)
+        entry = build_entry(url, note, work, n, issue["created_at"])
+        publish(entry, work)
+        gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body={comment_body(entry)}")
+        gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", "state_reason=completed")
+        set_label(n, remove="processing")
+        shutil.rmtree(work, ignore_errors=True)
+        log.info("#%s done: %s", n, entry["title"])
+    except Exception as e:
+        log.error("#%s failed: %s\n%s", n, e, traceback.format_exc())
+        msg = str(e).strip().splitlines()[0][:300] if str(e).strip() else type(e).__name__
+        set_label(n, remove="processing")
+        set_label(n, add="failed")
+        gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body=Failed: {msg}\n\nRemove the `failed` label to retry.")
+
+
+def setup_logging():
+    STATE.mkdir(parents=True, exist_ok=True)
+    handlers = [logging.FileHandler(STATE / "worker.log", encoding="utf-8")]
+    if sys.stderr:  # pythonw has no console
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--once", action="store_true", help="process open issues once, then exit")
+    p.add_argument("--url", help="try one link locally and print the entry")
+    p.add_argument("--note", default="", help="note to go with --url")
+    args = p.parse_args()
+    setup_logging()
+
+    if args.url:
+        work = STATE / "dry"
+        shutil.rmtree(work, ignore_errors=True)
+        entry = build_entry(args.url, args.note, work, 0, now())
+        (work / "entry.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(json.dumps(entry, ensure_ascii=False, indent=1))
+        print(f"\nSaved to {work}")
+        return
+
+    try:  # one worker at a time, or two would process the same issue
+        lock = socket.socket()
+        lock.bind(("127.0.0.1", 47391))
+    except OSError:
+        log.info("Another worker is already running.")
+        return
+
+    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("status", "aa9d8d")):
+        subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
+    log.info("Worker started for %s", REPO)
+    while True:
+        try:
+            heartbeat()
+            for issue in open_issues():
+                process(issue)
+                heartbeat()
+        except Exception as e:  # network down, gh logged out: keep trying
+            log.error("Loop error: %s", e)
+        if args.once:
+            break
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+{
+  "name": "Digest",
+  "short_name": "Digest",
+  "start_url": "./?owner",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#211f1c",
+  "theme_color": "#211f1c",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
+}

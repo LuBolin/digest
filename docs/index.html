@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Digest</title>
+<meta name="description" content="Takeaways from posts and videos I saved.">
+<meta name="theme-color" content="#211f1c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">Digest</a>
+  <form id="add-form" class="add-form owner-only">
+    <input id="add-url" type="text" inputmode="url" placeholder="Paste a link" aria-label="Link to add" required>
+    <button class="btn">Add</button>
+  </form>
+  <span id="worker" class="worker" role="status"></span>
+</header>
+
+<div class="layout">
+  <nav id="filters" class="filters" aria-label="Filters"></nav>
+  <section class="log panel" aria-label="Log"><div id="log"></div></section>
+  <article id="entry" class="entry panel" aria-live="polite"></article>
+</div>
+
+<button id="fab" class="fab owner-only" type="button" aria-label="Add link">
+  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <form id="sheet-form" method="dialog">
+    <div class="sheet-head">
+      <h2 id="sheet-title" class="display">Add a link</h2>
+      <button type="button" class="link-btn" id="sheet-cancel">Cancel</button>
+    </div>
+    <div class="row-input">
+      <input id="sheet-url" type="text" inputmode="url" placeholder="https://…" aria-label="Link" required>
+      <button type="button" class="btn-ghost" id="sheet-paste">Paste</button>
+    </div>
+    <p id="sheet-detected" class="detected"></p>
+    <textarea id="sheet-note" rows="2" placeholder="Note (optional)" aria-label="Note (optional)"></textarea>
+    <button class="btn btn-wide">Add</button>
+    <p class="hint">Confirm on GitHub. Runs when your PC is on.</p>
+  </form>
+</dialog>
+</body>
+</html>
