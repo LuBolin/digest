@@ -42,6 +42,18 @@ with tempfile.TemporaryDirectory() as d:
     assert [r["n"] for r in rows] == [2, 1], rows
     assert rows[1]["title"] == "old, redone" and rows[1]["kinds"] == ["insight", "tip"], rows
 
+with tempfile.TemporaryDirectory() as d:  # settings file: comments, blanks, reload, removal
+    import os
+
+    env = Path(d) / ".env"
+    digest.ENV_FILE = env
+    env.write_text('# comment\nDIGEST_MODEL=claude-test  # inline note\nDIGEST_LANG=\nDIGEST_POLL_SECONDS=30\nTEST_DIGEST_KEY="abc"\n', encoding="utf-8")
+    digest.load_settings()
+    assert (digest.MODEL, digest.LANG, digest.POLL_SECONDS, os.environ["TEST_DIGEST_KEY"]) == ("claude-test", "English", 30, "abc")
+    env.write_text("DIGEST_POLL_SECONDS=soon\n", encoding="utf-8")
+    digest.load_settings()
+    assert (digest.MODEL, digest.POLL_SECONDS, "TEST_DIGEST_KEY" in os.environ) == ("claude-opus-5-5", 60, False)
+
 import qwen  # noqa: E402
 
 log = "Here is the log:\n[00:05] SAY: Hello there\n [01:02] SEE: Slide: 3 tips\nnot a line\n[1:00:10] SAY: late"

@@ -4,7 +4,8 @@
     python worker/digest.py --once       process what's open now, then exit
     python worker/digest.py --url LINK   try one link locally; touches neither GitHub nor git
 
-Settings come from ~/.digest.env (or the file DIGEST_ENV names), never from this repo.
+Settings come from the .env file DIGEST_ENV names (default ~/.digest.env), never from this repo.
+The running worker reloads that file whenever it changes.
 """
 import argparse
 import json
@@ -26,27 +27,60 @@ import sources  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 STATE = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "digest"
-POLL_SECONDS = 60  # shortcut: plain polling, ~60 API calls an hour; use ETags if that ever matters
+ENV_FILE = Path(os.environ.get("DIGEST_ENV", Path.home() / ".digest.env"))
+BASE_ENV = set(os.environ)  # variables set outside the file win over it
 log = logging.getLogger("digest")
 
+if sys.platform == "win32" and not sys.stderr:  # pythonw: keep ffmpeg, git, gh and claude from flashing console windows
+    _popen_init = subprocess.Popen.__init__
 
-def load_env(path):
-    """KEY=value lines into os.environ (existing variables win)."""
+    def _no_window(self, *args, **kwargs):
+        kwargs.setdefault("creationflags", subprocess.CREATE_NO_WINDOW)
+        _popen_init(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = _no_window
+
+
+def read_env(path):
+    """KEY=value lines; # comments and empty values are skipped, so a blank line means 'use the default'."""
+    values = {}
     if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8-sig").splitlines():
             key, sep, value = line.strip().partition("=")
-            if sep and not key.startswith("#"):
-                os.environ.setdefault(key.strip(), value.strip().strip('"'))
+            value = value.split(" #")[0].strip().strip('"')
+            if sep and value and not key.strip().startswith("#"):
+                values[key.strip()] = value
+    return values
 
 
-load_env(Path(os.environ.get("DIGEST_ENV", Path.home() / ".digest.env")))
-REPO = os.environ.get("DIGEST_REPO", "LuBolin/digest")
-OWNER = REPO.split("/")[0]
-SITE = f"https://{OWNER.lower()}.github.io/{REPO.split('/')[1]}/"
-MODEL = os.environ.get("DIGEST_MODEL", "claude-opus-5-5")
-LANG = os.environ.get("DIGEST_LANG", "English")
-COOKIES = os.environ.get("COOKIES_BROWSER") or None
-WHISPER = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+def load_settings():
+    global REPO, OWNER, SITE, MODEL, LANG, COOKIES, WHISPER, POLL_SECONDS
+    values = read_env(ENV_FILE)
+    for key in set(os.environ) - BASE_ENV - set(values):  # removed from the file since the last load
+        del os.environ[key]
+    for key, value in values.items():
+        if key not in BASE_ENV:
+            os.environ[key] = value
+    REPO = os.environ.get("DIGEST_REPO", "LuBolin/digest")
+    OWNER = REPO.split("/")[0]
+    SITE = f"https://{OWNER.lower()}.github.io/{REPO.split('/')[1]}/"
+    MODEL = os.environ.get("DIGEST_MODEL", "claude-opus-5-5")
+    LANG = os.environ.get("DIGEST_LANG", "English")
+    COOKIES = os.environ.get("COOKIES_BROWSER") or None
+    WHISPER = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+    # shortcut: plain polling, one GitHub call per interval; use ETags if the rate limit ever matters
+    try:
+        POLL_SECONDS = max(10, int(os.environ.get("DIGEST_POLL_SECONDS", "60")))
+    except ValueError:
+        log.error("DIGEST_POLL_SECONDS must be a whole number of seconds; using 60")
+        POLL_SECONDS = 60
+
+
+def env_mtime():
+    return ENV_FILE.stat().st_mtime if ENV_FILE.exists() else 0
+
+
+load_settings()
 
 
 def now():
@@ -183,7 +217,9 @@ def process(issue):
 
 def setup_logging():
     STATE.mkdir(parents=True, exist_ok=True)
-    handlers = [logging.FileHandler(STATE / "worker.log", encoding="utf-8")]
+    ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # Next to the settings file, outside AppData: apps installed as packages see a private copy of AppData.
+    handlers = [logging.FileHandler(ENV_FILE.parent / "worker.log", encoding="utf-8")]
     if sys.stderr:  # pythonw has no console
         handlers.append(logging.StreamHandler())
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
@@ -215,8 +251,13 @@ def main():
 
     for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("status", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
-    log.info("Worker started for %s", REPO)
+    log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
+    seen = env_mtime()
     while True:
+        if env_mtime() != seen:
+            seen = env_mtime()
+            load_settings()
+            log.info("Settings reloaded (every %ss)", POLL_SECONDS)
         try:
             heartbeat()
             for issue in open_issues():

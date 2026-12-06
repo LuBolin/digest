@@ -6,7 +6,7 @@ takeaways, tools, quotes. Entries show at https://lubolin.github.io/digest/.
 
 - **Inbox:** GitHub issues in this repo. Each open issue opened by the owner holds one link.
 - **Page:** `docs/` (GitHub Pages, deploy from `main` / `docs`). Add `?owner` to the URL once per device to show the Add button.
-- **Worker:** `worker/digest.py`. Runs on the PC, checks for open issues every minute, commits entries to `docs/`, closes the issue.
+- **Worker:** `worker/digest.py`. Runs on the PC at login, checks for open issues every minute (configurable), commits entries to `docs/`, closes the issue.
 
 ## Setup
 
@@ -21,22 +21,32 @@ Claude runs through the Claude Code CLI on this PC, on your Claude subscription.
 claude auth login
 ```
 
-Settings live in `%USERPROFILE%\.digest.env`, outside the repo:
+All settings live in one `.env` file outside the repo, named by the `DIGEST_ENV` user variable
+(default `%USERPROFILE%\.digest.env`). On my PC that's `W:\Digest\.env`, which lists every setting with
+its default; empty values use the default. The running worker reloads the file when it's saved.
 
 ```
+DASHSCOPE_API_KEY=      # Qwen Omni watches videos (~$0.08/hour of video); empty: local Whisper
+QWEN_BASE_URL=          # your Model Studio region's compatible-mode URL
+DIGEST_POLL_SECONDS=60  # seconds between checks for new links (min 10)
 DIGEST_REPO=LuBolin/digest
-# Optional
-DASHSCOPE_API_KEY=sk-...               # Qwen Omni watches videos (~$0.08/hour of video); without it, local Whisper
-QWEN_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1   # your Model Studio region's compatible-mode URL
-COOKIES_FILE=C:\path\to\cookies.txt   # Netscape cookies.txt for Bilibili / Xiaohongshu logins
-COOKIES_BROWSER=firefox                # or read cookies from a browser (Chrome on Windows doesn't work)
-DIGEST_MODEL=claude-opus-5-5
-CLAUDE_BIN=C:\path\to\claude.exe       # default: claude.exe on PATH, else the copy bundled with the desktop app
-DIGEST_LANG=English
-WHISPER_MODEL=large-v3-turbo
+DIGEST_MODEL=           # claude-opus-5-5
+DIGEST_LANG=            # English
+CLAUDE_BIN=             # claude.exe on PATH, else the copy bundled with the desktop app
+COOKIES_FILE=           # Netscape cookies.txt for Bilibili / Xiaohongshu logins
+COOKIES_BROWSER=        # or read cookies from a browser, e.g. firefox (Chrome on Windows doesn't work)
+WHISPER_MODEL=          # large-v3-turbo
 ```
 
-GitHub access comes from the `gh` CLI login. Logs: `%LOCALAPPDATA%\digest\worker.log`.
+GitHub access comes from the `gh` CLI login. The log is `worker.log`, next to the `.env` file.
+
+The worker starts at login through the Task Scheduler task **Digest worker**
+(`.venv\Scripts\pythonw.exe worker\digest.py`, no window):
+
+```powershell
+Start-ScheduledTask "Digest worker"   # start now
+Stop-ScheduledTask "Digest worker"    # stop
+```
 
 ## Run
 
