@@ -1,1 +1,17 @@
-[]
+[
+ {
+  "n": 1,
+  "title": "Juice-1: a \"design taste\" model for generating UI",
+  "source": "X",
+  "added": "2026-12-06T09:20:36Z",
+  "processed": "2026-12-06T09:21:47+00:00",
+  "duration": 39.366,
+  "verdict": "39-second promo teaser with no demo depth.",
+  "kinds": [
+   "insight",
+   "tip",
+   "tool",
+   "trend"
+  ]
+ }
+]

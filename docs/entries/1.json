@@ -1,0 +1,86 @@
+{
+ "n": 1,
+ "url": "https://x.com/skirano/status/2128907172826288167",
+ "source": "X",
+ "author": "Pietro Schirano (@skirano)",
+ "duration": 39.366,
+ "thumb": "https://pbs.twimg.com/amplify_video_thumb/2128883403374141440/img/yn4YFYtL8ts9dJQI.jpg",
+ "note": "",
+ "added": "2026-12-06T09:20:36Z",
+ "processed": "2026-12-06T09:21:47+00:00",
+ "title": "Juice-1: a \"design taste\" model for generating UI",
+ "verdict": {
+  "kind": "skip",
+  "text": "39-second promo teaser with no demo depth.",
+  "watch_from": null
+ },
+ "tldr": "Pietro Schirano announces Juice-1, which he bills as the first \"design taste\" model, trained to reason and work like a designer. You type a prompt and get UI back, with presets for app screens, dashboards and websites. He claims it beats frontier models on their own benchmark, but the video shows no benchmark details.",
+ "diagram": null,
+ "takeaways": [
+  {
+   "type": "tool",
+   "text": "Juice-1 turns text prompts into UI designs, with presets for app screens, dashboards and websites.",
+   "t": 16.0
+  },
+  {
+   "type": "trend",
+   "text": "AI models built for one craft are being pitched on taste, not just correctness.",
+   "t": null
+  },
+  {
+   "type": "insight",
+   "text": "The benchmark is the company's own. Expect it to favor Juice until others test it.",
+   "t": null
+  },
+  {
+   "type": "tip",
+   "text": "Could help with fast mockups of menus, HUDs or a game's landing page. Check how it handles game UI.",
+   "t": null
+  }
+ ],
+ "quotes": [
+  {
+   "text": "Unlike traditional LLMs, Juice was trained to reason and work like a designer.",
+   "t": null
+  }
+ ],
+ "tools": [
+  {
+   "name": "Juice-1",
+   "what": "AI model that generates UI designs",
+   "url": null,
+   "t": 11.0
+  }
+ ],
+ "tags": [
+  "ai tools",
+  "ui design",
+  "generative ai"
+ ],
+ "moments": [
+  {
+   "t": 5,
+   "caption": ""
+  },
+  {
+   "t": 11,
+   "caption": ""
+  },
+  {
+   "t": 16,
+   "caption": ""
+  },
+  {
+   "t": 22,
+   "caption": ""
+  },
+  {
+   "t": 28,
+   "caption": ""
+  },
+  {
+   "t": 33,
+   "caption": ""
+  }
+ ]
+}
