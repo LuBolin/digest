@@ -218,19 +218,40 @@ $("apply").addEventListener("click", async () => {
   review();
 });
 
-// --- YouTube login: a separate browser window on this PC; the server reads the login once it closes ---
+// --- YouTube login ---
+// Firefox: log in to YouTube in a popup of this browser; the server reads Firefox's own cookies.
+// Chrome and Edge encrypt their cookies, so there the server opens a separate window and reads that instead.
+let status = {};
+let popup = null, popupClosedAt = 0;
+
 async function loginStatus() {
-  const s = await api("/api/login");
+  const s = status = await api("/api/login");
   const busy = s.state === "waiting" || s.state === "reading";
+  if (popup?.closed && !popupClosedAt) popupClosedAt = Date.now();
+  const waiting = popup && !s.loggedIn && (!popup.closed || Date.now() - popupClosedAt < 15000); // Firefox may save the login a moment late
+  if (popup && s.loggedIn) { popup.close(); popup = null; }
   const btn = $("login");
+  btn.hidden = s.loggedIn && s.source === "firefox" && s.firefox;
   btn.className = s.loggedIn && !busy ? "link-btn" : "btn-ghost";
   btn.textContent = s.loggedIn ? "Log in again" : "Log in to YouTube";
-  btn.disabled = busy;
-  $("login-status").textContent = busy || s.state === "error" ? s.message : s.loggedIn ? "Logged in" : "";
-  if (s.state === "done" && $("error").textContent.includes("login")) showError("");
-  if (busy) setTimeout(() => loginStatus().catch(() => {}), 1500);
+  btn.disabled = busy || waiting;
+  $("login-status").textContent = waiting ? "Log in in the popup…"
+    : busy || s.state === "error" ? s.message
+    : s.loggedIn ? (s.source === "firefox" ? "Using your Firefox login" : "Logged in") : "";
+  if (s.loggedIn && $("error").textContent.includes("login")) showError("");
+  if (busy || waiting) setTimeout(() => loginStatus().catch(() => {}), 2000);
+  else popup = null;
 }
-$("login").addEventListener("click", () => api("/api/login", {}).then(loginStatus).catch((e) => showError(e.message)));
+
+$("login").addEventListener("click", () => {
+  if (status.firefox) {
+    popup = window.open(status.loginUrl, "ytlogin", "popup,width=520,height=720");
+    popupClosedAt = 0;
+    loginStatus().catch((e) => showError(e.message));
+  } else {
+    api("/api/login", {}).then(loginStatus).catch((e) => showError(e.message));
+  }
+});
 loginStatus().catch(() => {});
 
 // --- Start ---

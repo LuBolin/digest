@@ -10,8 +10,11 @@ import json
 import logging
 import os
 import re
+import shutil
 import socket
+import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -32,6 +35,8 @@ LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=h
 BROWSERS = [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"]
+FIREFOX_DIRS = [os.path.expandvars(r"%APPDATA%\Mozilla\Firefox\Profiles"),
+                os.path.expandvars(r"%LOCALAPPDATA%\Packages\Mozilla.Firefox_n80bbvh6b1yt2\LocalCache\Roaming\Mozilla\Firefox\Profiles")]
 DIR = Path.home() / ".digest" / "sorter"  # set by Store
 login = {"state": "idle", "message": ""}
 log = logging.getLogger("digest.sorter")
@@ -42,9 +47,12 @@ def ydl():
             "js_runtimes": {"node": {}}}
     if os.environ.get("COOKIES_FILE"):
         opts["cookiefile"] = os.environ["COOKIES_FILE"]
-    elif (DIR / "cookies.txt").exists():  # written by the Log in button
-        opts["cookiefile"] = str(DIR / "cookies.txt")
-    elif os.environ.get("COOKIES_BROWSER"):
+    else:
+        if login_source() == "firefox":
+            sync_firefox()  # a fresh copy each time: Firefox keeps renewing its login as you browse
+        if (DIR / "cookies.txt").exists():  # written by the Log in button
+            opts["cookiefile"] = str(DIR / "cookies.txt")
+    if "cookiefile" not in opts and os.environ.get("COOKIES_BROWSER"):
         opts["cookiesfrombrowser"] = (os.environ["COOKIES_BROWSER"],)
     return yt_dlp.YoutubeDL(opts)
 
@@ -93,6 +101,53 @@ def logged_in():
                 or (p.exists() and "\tLOGIN_INFO\t" in p.read_text(encoding="utf-8")))
 
 
+def login_source():
+    p = DIR / "login.json"
+    return json.loads(p.read_text(encoding="utf-8")).get("source") if p.exists() else None
+
+
+def firefox_cookies():
+    """Google and YouTube cookies from your newest Firefox profile. Copies the write-ahead log too:
+    a login you just made can sit there for minutes (yt-dlp's own reader copies only the main file)."""
+    dbs = [db for d in FIREFOX_DIRS for db in Path(d).glob("*/cookies.sqlite")]
+    if not dbs:
+        raise RuntimeError("no Firefox profile found")
+    db = max(dbs, key=lambda p: max(Path(f"{p}{x}").stat().st_mtime for x in ("", "-wal") if Path(f"{p}{x}").exists()))
+    with tempfile.TemporaryDirectory() as tmp:
+        for x in ("", "-wal"):
+            if Path(f"{db}{x}").exists():
+                shutil.copy(f"{db}{x}", Path(tmp) / f"c.sqlite{x}")
+        con = sqlite3.connect(Path(tmp) / "c.sqlite")
+        try:
+            ms = con.execute("PRAGMA user_version").fetchone()[0] >= 16  # Firefox 142+ stores expiry in milliseconds
+            rows = con.execute("SELECT host, path, isSecure, expiry, name, value FROM moz_cookies "
+                               "WHERE NOT INSTR(originAttributes, 'userContextId=') AND (host LIKE '%youtube.com' OR host LIKE '%google.com')").fetchall()
+        finally:
+            con.close()
+    return [{"domain": h, "path": p, "secure": bool(sec), "expires": (e or 0) / (1000 if ms else 1), "name": n, "value": v}
+            for h, p, sec, e, n, v in rows]
+
+
+def sync_firefox():
+    """Copy Firefox's YouTube login to cookies.txt. True if it has one."""
+    try:
+        cookies = firefox_cookies()
+    except (RuntimeError, OSError, sqlite3.Error) as e:
+        log.warning("Couldn't read Firefox's cookies: %s", e)
+        return False
+    if not any(c["name"] == "LOGIN_INFO" and c["domain"].endswith("youtube.com") for c in cookies):
+        return False
+    write_cookies(cookies, DIR / "cookies.txt")
+    return True
+
+
+def login_status(firefox):
+    """In Firefox the page uses Firefox's own login; other browsers encrypt theirs, so they get a separate window."""
+    if firefox and login["state"] not in ("waiting", "reading") and sync_firefox():
+        (DIR / "login.json").write_text(json.dumps({"source": "firefox"}), encoding="utf-8")
+    return {**login, "loggedIn": logged_in(), "source": login_source(), "firefox": firefox, "loginUrl": LOGIN_URL}
+
+
 def browser_exe():
     exe = next((b for b in BROWSERS if Path(b).exists()), None)
     if not exe:
@@ -112,6 +167,8 @@ def run_login():
         cookies = read_cookies(profile)
         write_cookies(cookies, DIR / "cookies.txt")
         ok = any(c["name"] == "LOGIN_INFO" for c in cookies)
+        if ok:
+            (DIR / "login.json").write_text(json.dumps({"source": "window"}), encoding="utf-8")
         login.update(state="done" if ok else "error",
                      message="Logged in." if ok else "No YouTube login found. Log in, then close the window.")
         log.info("Sorter login: %s", login["message"])
@@ -198,6 +255,8 @@ class Store:
     def lists(self):
         out = []
         for p in sorted(self.dir.glob("*.json"), key=lambda p: -p.stat().st_mtime):
+            if p.name == "login.json":
+                continue
             s = json.loads(p.read_text(encoding="utf-8"))
             out.append({"id": s["id"], "title": s["title"], "count": len(s["items"]),
                         "left": sum(1 for i in s["items"] if i["id"] not in s["choice"])})
@@ -277,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, f.read_bytes(), TYPES[f.suffix])
         try:
             if url.path == "/api/login":
-                return self.send(200, {**login, "loggedIn": logged_in()})
+                return self.send(200, login_status("Firefox/" in self.headers.get("User-Agent", "")))
             if url.path == "/api/lists":
                 return self.send(200, self.store.lists())
             if url.path == "/api/list":
@@ -297,7 +356,7 @@ class Handler(BaseHTTPRequestHandler):
                 if login["state"] not in ("waiting", "reading"):
                     threading.Thread(target=run_login, daemon=True).start()
                     login.update(state="waiting", message="Opening the login window…")
-                return self.send(200, {**login, "loggedIn": logged_in()})
+                return self.send(200, login_status(False))
             if path == "/api/load":
                 return self.send(200, self.store.load(body["url"]))
             if path == "/api/save":

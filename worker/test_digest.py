@@ -118,7 +118,9 @@ with tempfile.TemporaryDirectory() as tmp:
     vids = vids[1:] + [{"id": "f", "title": "f", "channel": "c", "duration": 1}]  # YouTube now has b-f
     s = store.load("WL")
     assert [i["id"] for i in s["items"]] == list("bcdef") and s["choice"] == {"b": "keep", "c": "keep"} and s["later"] == ["e"]
-    assert store.lists() == [{"id": "WL", "title": "T", "count": 5, "left": 3}]
+    (sorter.DIR / "login.json").write_text('{"source": "firefox"}')
+    assert store.lists() == [{"id": "WL", "title": "T", "count": 5, "left": 3}] and sorter.login_source() == "firefox"
+    (sorter.DIR / "login.json").unlink()
 
     for k in ("COOKIES_FILE", "COOKIES_BROWSER"):
         digest.os.environ.pop(k, None)
