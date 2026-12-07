@@ -63,6 +63,19 @@ Stop-ScheduledTask "Digest worker"    # stop
 .venv\Scripts\python worker\test_digest.py                        # tests
 ```
 
+## Groups and archive
+
+On the PC, with the worker running, the page edits groups and the archive through the worker:
+drag an entry onto a group (or **New group**) in the sidebar, or use **Add to group…** on the entry;
+`E` archives the open entry (hidden from the list, kept in its groups and under **Archived**).
+A group's page has **Write digest**: the AI merges its entries' takeaways into one digest, with
+numbered links back to the entries. **Suggest group** asks the AI for a new group from the entries in
+no group. Saved to `docs/data/library.json` and `docs/data/groups/`, pushed after a quiet half minute;
+phones read them from the site.
+
+Browsers that block a public page from reaching `localhost` get an **Edit on this PC** link to
+http://localhost:8790/digest/, the same page served by the worker from this PC's copy.
+
 ## Playlist sorter
 
 A page on this PC for clearing out a YouTube playlist or Watch Later: one video at a time, keys
