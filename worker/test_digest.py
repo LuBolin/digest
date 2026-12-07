@@ -132,4 +132,60 @@ with tempfile.TemporaryDirectory() as tmp:
         ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tv", "www.youtube.com\tFALSE\t/\tFALSE\t0\ts\tx"]
     assert sorter.logged_in() and sorter.ydl().params["cookiefile"] == str(sorter.DIR / "cookies.txt")
 
+import library  # noqa: E402
+import summarize as _s  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:
+    docs = Path(tmp)
+    (docs / "data").mkdir()
+    (docs / "entries").mkdir()
+    library.DOCS, library.LIB, library.GROUPS = docs, docs / "data" / "library.json", docs / "data" / "groups"
+    library.schedule_push = lambda: None
+    for n in (1, 2, 3):
+        (docs / "entries" / f"{n}.json").write_text(json.dumps({"n": n, "title": f"T{n}", "verdict": {"text": "v"}, "tldr": "t", "tags": ["ue"],
+                                                                 "takeaways": [{"type": "tip", "text": f"tip {n}"}], "tools": []}), encoding="utf-8")
+    (docs / "data" / "index.json").write_text(json.dumps([{"n": n} for n in (1, 2, 3)]), encoding="utf-8")
+
+    s = library.post("create", {"name": "  Unreal   Engine ", "entries": [1, "2", 99, "x"]})
+    g = s["groups"][0]
+    assert g["id"] == 1 and g["name"] == "Unreal Engine" and g["entries"] == [1, 2]  # unknown entries dropped
+    for bad in ({"name": "unreal engine"}, {"name": "  "}):
+        try:
+            library.post("create", bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    library.post("add", {"id": 1, "entries": [3, 3]})
+    library.post("remove", {"id": 1, "n": 2})
+    library.post("archive", {"n": 2, "on": True})
+    library.post("archive", {"n": 77, "on": True})
+    assert library.read() == {"groups": [{"id": 1, "name": "Unreal Engine", "entries": [1, 3], "digested": [], "digestedAt": None}], "archived": [2]}
+    library.post("archive", {"n": 2, "on": False})
+    assert library.read()["archived"] == []
+
+    seen = {}
+
+    def fake_digest(name, text, model, lang="English"):
+        seen["text"] = text
+        return _s.GroupDigest(overview="o", sections=[_s.GroupSection(title="s", points=[_s.GroupPoint(text="p", entries=[1, 2, 3])])],
+                              tools=[_s.GroupTool(name="UE", what="engine", entries=[3, 9])])
+
+    _s.group_digest = fake_digest
+    library.digest_group(1)
+    d = library.group_digest(1)
+    assert "#1: T1" in seen["text"] and "tip 3" in seen["text"] and "#2" not in seen["text"]
+    assert d["entries"] == [1, 3] and d["sections"][0]["points"][0]["entries"] == [1, 3] and d["tools"][0]["entries"] == [3]
+    assert library.read()["groups"][0]["digested"] == [1, 3]
+
+    _s.suggest_group = lambda text, groups, skip, model: _s.GroupSuggestion(name="Art", why="w", entries=[1, 2, 3])
+    try:
+        library.suggest([])  # only entry 2 is outside groups
+        raise AssertionError("suggested from one entry")
+    except RuntimeError:
+        pass
+    library.post("remove", {"id": 1, "n": 3})
+    assert library.suggest([])["entries"] == [2, 3]  # grouped entry 1 dropped
+    library.post("delete", {"id": 1})
+    assert library.read()["groups"] == [] and library.group_digest(1) is None
+
 print("all tests passed")

@@ -51,5 +51,23 @@
     <p class="hint">Confirm on GitHub. Runs when your PC is on.</p>
   </form>
 </dialog>
+
+<dialog id="suggest" aria-labelledby="suggest-title">
+  <form id="suggest-form" method="dialog">
+    <div class="sheet-head">
+      <h2 id="suggest-title" class="display">Suggested group</h2>
+      <button type="button" class="link-btn" id="suggest-cancel">Cancel</button>
+    </div>
+    <input id="suggest-name" class="suggest-name" type="text" aria-label="Group name" maxlength="40" required>
+    <p id="suggest-why" class="suggest-why"></p>
+    <ul id="suggest-entries" class="suggest-entries"></ul>
+    <div class="suggest-actions">
+      <button type="button" class="btn-ghost" id="suggest-again">Another</button>
+      <button class="btn">Create group</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

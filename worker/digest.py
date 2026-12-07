@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import library  # noqa: E402
 import qwen  # noqa: E402
 import sorter  # noqa: E402
 import sources  # noqa: E402
@@ -171,11 +172,12 @@ def publish(entry, work):
     if (work / "frames").exists():
         shutil.copytree(work / "frames", frame_dir)
     (DOCS / "entries" / f"{n}.json").write_text(json.dumps(entry, ensure_ascii=False, indent=1), encoding="utf-8")
-    write_index(entry)
-    git("add", "docs/data", "docs/entries")
-    git("commit", "-m", f"digest #{n}: {entry['title'][:60]}", "--", "docs/data", "docs/entries")
-    git("pull", "--rebase", "--autostash")
-    git("push")
+    with library.GIT_LOCK:  # the page's group edits commit from another thread
+        write_index(entry)
+        git("add", "docs/data", "docs/entries")
+        git("commit", "-m", f"digest #{n}: {entry['title'][:60]}", "--", "docs/data", "docs/entries")
+        git("pull", "--rebase", "--autostash")
+        git("push")
 
 
 def write_index(entry):

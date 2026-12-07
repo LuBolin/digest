@@ -24,6 +24,8 @@ from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
 
+import library
+
 PORT = 8790
 PAGE = Path(__file__).parent / "sorter_page"
 FILES = {"/": PAGE / "index.html", "/sorter.js": PAGE / "sorter.js", "/sorter.css": PAGE / "sorter.css",
@@ -316,16 +318,40 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if self.site():
+            self.send_header("Access-Control-Allow-Origin", self.site())
+            self.send_header("Vary", "Origin")
         self.end_headers()
         self.wfile.write(data)
 
+    def site(self):
+        """The Digest page's origin when it is the caller, for the library API only."""
+        repo = os.environ.get("DIGEST_REPO", "LuBolin/digest")
+        origin = self.headers.get("Origin")
+        ok = origin == f"https://{repo.split('/')[0].lower()}.github.io" and urlparse(self.path).path.startswith("/api/lib")
+        return origin if ok else None
+
     def trusted(self):
-        """Only this page may call the API: other sites you visit can reach localhost too."""
+        """Only this page, and the Digest page for /api/lib, may call the API: other sites you visit can reach localhost too."""
         hosts = {f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
         origin = self.headers.get("Origin")
         if self.headers.get("Host") not in hosts:  # blocks DNS rebinding
             return False
+        if self.site():
+            return True
         return origin in {f"http://{h}" for h in hosts} if self.command == "POST" else origin in (None, *{f"http://{h}" for h in hosts})
+
+    def do_OPTIONS(self):  # the Digest page asks first: JSON posts and localhost from a public site need consent
+        if not (self.trusted() and self.site()):
+            return self.send(403, {"error": "forbidden"})
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", self.site())
+        self.send_header("Access-Control-Allow-Methods", "GET, POST")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.send_header("Vary", "Origin")
+        self.end_headers()
 
     def do_GET(self):
         if not self.trusted():
@@ -335,6 +361,11 @@ class Handler(BaseHTTPRequestHandler):
             f = FILES[url.path]
             return self.send(200, f.read_bytes(), TYPES[f.suffix])
         try:
+            if url.path == "/api/lib":
+                return self.send(200, library.state())
+            if url.path == "/api/lib/group":
+                d = library.group_digest(int(parse_qs(url.query).get("id", ["0"])[0]))
+                return self.send(200, d) if d else self.send(404, {"error": "No digest yet."})
             if url.path == "/api/login":
                 return self.send(200, login_status("Firefox/" in self.headers.get("User-Agent", "")))
             if url.path == "/api/lists":
@@ -352,6 +383,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             path = urlparse(self.path).path
+            if path.startswith("/api/lib/"):
+                return self.send(200, library.post(path.removeprefix("/api/lib/"), body))
             if path == "/api/login":
                 if login["state"] not in ("waiting", "reading"):
                     threading.Thread(target=run_login, daemon=True).start()
@@ -385,6 +418,7 @@ def serve(folder):
         log.error("Sorter not started: port %s is busy (%s)", PORT, e)
         return
     log.info("Sorter at http://localhost:%s", PORT)
+    threading.Thread(target=library.push, daemon=True).start()  # library changes left from before a shutdown
     server.serve_forever()
 
 

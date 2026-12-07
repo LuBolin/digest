@@ -101,6 +101,44 @@ blockquote .ts { font-style: normal; margin-left: 6px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .note { margin: 0; font-size: 14px; color: var(--muted); }
 
+/* Groups and archive */
+.group-actions { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 2px 10px; }
+.group-actions .link-btn { min-height: 36px; padding: 0; font-size: 14px; }
+.link-btn:disabled { color: var(--muted); cursor: default; }
+body.dragging [data-group], body.dragging [data-new-group] { outline: 1px dashed var(--border); outline-offset: -1px; }
+.filter.drop, .link-btn.drop { outline: 2px dashed var(--accent) !important; outline-offset: -2px; background: rgba(183, 134, 96, .12); }
+.row[draggable="true"] { cursor: grab; }
+.row.archived { opacity: .55; }
+.entry-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { display: inline-flex; align-items: center; height: 32px; padding: 0 4px 0 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; }
+.chip:not(:has(button)) { padding-right: 12px; }
+.chip a { color: var(--text); text-decoration: none; }
+.chip a:hover { text-decoration: underline; }
+.chip button { width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 16px; cursor: pointer; }
+.chip button:hover { color: var(--danger); }
+.add-group { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); font-size: 13px; }
+.entry-tools .btn-ghost { height: 32px; margin-left: auto; font-size: 13px; }
+.group-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 4px; }
+.group-tools .btn:disabled { background: var(--frame); color: var(--muted); cursor: default; }
+.link-btn.danger { color: var(--danger); }
+.error-line { margin: 0; color: var(--danger); }
+.points { margin: 0; padding: 0; list-style: none; }
+.points li { padding: 10px 0; border-top: 1px solid var(--border); }
+.ref { display: inline-block; min-width: 20px; margin-left: 3px; padding: 0 5px; border-radius: 6px; background: var(--frame); color: var(--label); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; text-decoration: none; vertical-align: 1px; }
+.ref:hover { background: var(--primary); color: var(--primary-ink); }
+.sources { margin: 0; padding-left: 1.7em; font-size: 14px; color: var(--muted); }
+.sources li { padding: 3px 0; }
+.sources a { color: var(--text); text-decoration: none; }
+.sources a:hover { text-decoration: underline; }
+.suggest-name { height: 44px; padding: 0 14px; border: 1px solid var(--primary); border-radius: .75rem; background: var(--bg); font-size: 16px; }
+.suggest-why { margin: -6px 2px 0; font-size: 14px; color: var(--muted); }
+.suggest-entries { max-height: 45vh; margin: 0; padding: 0; overflow: auto; list-style: none; border-top: 1px solid var(--border); }
+.suggest-entries label { display: flex; gap: 10px; align-items: baseline; padding: 9px 2px; border-bottom: 1px solid var(--border); font-size: 14px; cursor: pointer; }
+.suggest-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 20; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 18px; border: 1px solid var(--border); border-radius: 999px; background: var(--frame); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); font-size: 14px; }
+.toast[hidden] { display: none; }
+.toast .link-btn { min-height: 32px; }
+
 /* Add sheet */
 dialog { width: min(100% - 2rem, 460px); padding: 20px; border: 1px solid var(--border); border-radius: 1.25rem; background: var(--surface); color: var(--text); }
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
