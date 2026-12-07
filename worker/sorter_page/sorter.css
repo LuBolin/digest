@@ -16,7 +16,9 @@ kbd { font: 700 11px/1 var(--body); padding: 3px 6px; border: 1px solid var(--bo
 
 .bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-bottom: 14px; }
 .bar h1 { margin: 0; font-size: 28px; color: var(--accent); }
-.bar .btn-ghost { margin-left: auto; }
+.bar .counts { margin-right: auto; } /* buttons to the right, whichever are shown */
+.drop-gone { color: var(--danger); }
+[hidden] { display: none !important; }
 .counts { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .counts b { color: var(--text); }
 

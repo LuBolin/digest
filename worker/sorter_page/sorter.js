@@ -31,6 +31,8 @@ function mmss(sec) {
 }
 
 const byId = (id) => cur.items.find((i) => i.id === id);
+// Private or deleted since you saved it: YouTube no longer gives the title, so nothing to judge
+const gone = (i) => /^\[(Private|Deleted|Unavailable) video\]$/.test(i.title);
 
 function queue() {
   const later = new Set(cur.later);
@@ -109,6 +111,9 @@ function renderSort() {
   const next = queue().find((i) => i.id !== item.id);
   if (next) new Image().src = `https://i.ytimg.com/vi/${next.id}/hq720.jpg`;
   $("undo").disabled = !history.length;
+  const goneLeft = queue().filter(gone).length;
+  $("drop-gone").hidden = !goneLeft;
+  $("drop-gone").textContent = `Remove ${goneLeft} unavailable`;
 }
 
 function save() {
@@ -119,7 +124,7 @@ function save() {
 function decide(choice) {
   const item = current();
   if (!item) return;
-  history.push({ id: item.id, choice: cur.choice[item.id], later: [...cur.later] });
+  history.push({ prev: { [item.id]: cur.choice[item.id] }, later: [...cur.later], pin: item.id });
   if (choice === "later") cur.later = [...cur.later.filter((id) => id !== item.id), item.id];
   else cur.choice[item.id] = choice;
   pinned = null;
@@ -130,10 +135,12 @@ function decide(choice) {
 function undo() {
   const h = history.pop();
   if (!h) return;
-  if (h.choice) cur.choice[h.id] = h.choice;
-  else delete cur.choice[h.id];
+  for (const [id, choice] of Object.entries(h.prev)) {
+    if (choice) cur.choice[id] = choice;
+    else delete cur.choice[id];
+  }
   cur.later = h.later;
-  pinned = h.id;
+  pinned = h.pin;
   save();
   renderSort();
 }
@@ -144,6 +151,14 @@ document.querySelector(".choices").addEventListener("click", (ev) => {
 });
 $("undo").addEventListener("click", undo);
 $("to-review").addEventListener("click", review);
+$("drop-gone").addEventListener("click", () => {
+  const items = queue().filter(gone);
+  history.push({ prev: Object.fromEntries(items.map((i) => [i.id, undefined])), later: [...cur.later], pin: null }); // one Undo puts them all back
+  for (const i of items) cur.choice[i.id] = "remove";
+  pinned = null;
+  save();
+  renderSort();
+});
 $("back-sort").addEventListener("click", () => (current() ? renderSort() : null));
 
 document.addEventListener("keydown", (ev) => {
