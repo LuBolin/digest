@@ -1,0 +1,236 @@
+// Playlist sorter page. Talks only to the local server in worker/sorter.py.
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const LABEL = { remove: "Remove", keep: "Keep", export: "Export" };
+let cur = null;        // the playlist: {id, title, items, choice, later}
+let history = [];      // for Undo
+let pinned = null;     // the video Undo brought back, shown before the queue
+let saving = Promise.resolve();
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function showError(msg) {
+  $("error").textContent = msg || "";
+  $("error").hidden = !msg;
+}
+
+function show(view) {
+  for (const v of ["home", "sort", "review"]) $(v).hidden = v !== view;
+}
+
+function mmss(sec) {
+  if (!sec) return "";
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = String(sec % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}
+
+const byId = (id) => cur.items.find((i) => i.id === id);
+
+function queue() {
+  const later = new Set(cur.later);
+  const open = cur.items.filter((i) => !cur.choice[i.id]);
+  return [...open.filter((i) => !later.has(i.id)), ...cur.later.map(byId).filter((i) => i && !cur.choice[i.id])];
+}
+
+function current() {
+  if (pinned && !cur.choice[pinned] && byId(pinned)) return byId(pinned);
+  return queue()[0];
+}
+
+function counts() {
+  const n = { remove: 0, keep: 0, export: 0 };
+  for (const c of Object.values(cur.choice)) n[c]++;
+  return n;
+}
+
+// --- Home ---
+async function home() {
+  show("home");
+  location.hash = "";
+  const lists = await api("/api/lists");
+  $("lists").innerHTML = lists.length
+    ? lists.map((l) => `<button class="list" data-id="${esc(l.id)}" type="button"><b>${esc(l.title)}</b><span>${l.left ? `${l.left} left` : "Done"} · ${l.count}</span></button>`).join("")
+    : `<p class="empty">Paste a playlist link above, or WL for Watch Later.</p>`;
+}
+
+$("lists").addEventListener("click", async (ev) => {
+  const b = ev.target.closest(".list");
+  if (b) api(`/api/list?id=${encodeURIComponent(b.dataset.id)}`).then(open).catch((e) => showError(e.message));
+});
+
+$("load-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = ev.target.querySelector("button");
+  btn.disabled = true;
+  btn.textContent = "Loading…";
+  showError("");
+  try {
+    open(await api("/api/load", { url: $("load-url").value }));
+    $("load-url").value = "";
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Load";
+  }
+});
+
+function open(state) {
+  cur = state;
+  history = [];
+  pinned = null;
+  location.hash = cur.id;
+  renderSort();
+  return Promise.resolve();
+}
+
+// --- Sorting ---
+function renderSort() {
+  const item = current();
+  if (!item) return review();
+  show("sort");
+  const n = counts(), left = queue().length + (pinned && !queue().some((i) => i.id === pinned) ? 1 : 0);
+  $("list-title").textContent = cur.title;
+  $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} export · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
+  const url = `https://www.youtube.com/watch?v=${item.id}`;
+  $("card").innerHTML = `
+    <a class="thumb" href="${url}" target="_blank" rel="noopener">
+      <img src="https://i.ytimg.com/vi/${esc(item.id)}/hq720.jpg" alt="" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${esc(item.id)}/mqdefault.jpg'">
+      ${item.duration ? `<span class="dur">${mmss(item.duration)}</span>` : ""}
+    </a>
+    <h2><a href="${url}" target="_blank" rel="noopener">${esc(item.title)}</a></h2>
+    <p class="muted">${esc(item.channel)}${cur.later.includes(item.id) ? ` · <span class="kind-skim">Seen before</span>` : ""}</p>`;
+  const next = queue().find((i) => i.id !== item.id);
+  if (next) new Image().src = `https://i.ytimg.com/vi/${next.id}/hq720.jpg`;
+  $("undo").disabled = !history.length;
+}
+
+function save() {
+  const body = { id: cur.id, choice: cur.choice, later: cur.later };
+  saving = saving.then(() => api("/api/save", body)).catch((e) => showError(`Not saved: ${e.message}`));
+}
+
+function decide(choice) {
+  const item = current();
+  if (!item) return;
+  history.push({ id: item.id, choice: cur.choice[item.id], later: [...cur.later] });
+  if (choice === "later") cur.later = [...cur.later.filter((id) => id !== item.id), item.id];
+  else cur.choice[item.id] = choice;
+  pinned = null;
+  save();
+  renderSort();
+}
+
+function undo() {
+  const h = history.pop();
+  if (!h) return;
+  if (h.choice) cur.choice[h.id] = h.choice;
+  else delete cur.choice[h.id];
+  cur.later = h.later;
+  pinned = h.id;
+  save();
+  renderSort();
+}
+
+document.querySelector(".choices").addEventListener("click", (ev) => {
+  const b = ev.target.closest(".choice");
+  if (b) decide(b.dataset.choice);
+});
+$("undo").addEventListener("click", undo);
+$("to-review").addEventListener("click", review);
+$("back-sort").addEventListener("click", () => (current() ? renderSort() : null));
+
+document.addEventListener("keydown", (ev) => {
+  if (ev.target.closest?.("input, textarea") || ev.altKey || ev.metaKey) return;
+  if (!$("sort").hidden && !ev.ctrlKey) {
+    const choice = { 1: "remove", 2: "keep", 3: "export", 4: "later" }[ev.key];
+    if (choice) return decide(choice);
+  }
+  if ((ev.key === "z" || ev.key === "Z") && (!$("sort").hidden || ev.ctrlKey)) {
+    ev.preventDefault();
+    undo();
+  }
+});
+
+// --- Review and apply ---
+function review() {
+  show("review");
+  $("back-sort").hidden = !current();
+  const group = (choice) => cur.items.filter((i) => cur.choice[i.id] === choice);
+  const section = (choice) => {
+    const items = group(choice);
+    return `<section><p class="eyebrow">${LABEL[choice]} · ${items.length}</p>${items.length
+      ? `<ul>${items.map((i) => `<li><span><a href="https://www.youtube.com/watch?v=${esc(i.id)}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Unsort</button></li>`).join("")}</ul>`
+      : `<p class="muted">None</p>`}</section>`;
+  };
+  const left = queue().length;
+  $("review-lists").innerHTML = section("remove") + section("export") +
+    `<p class="muted">${group("keep").length} kept${left ? ` · ${left} not sorted yet` : ""}</p>`;
+  updateApply();
+}
+
+function updateApply() {
+  const n = counts(), rm = n.remove + ($("remove-exported").checked ? n.export : 0);
+  const parts = [rm && `Remove ${rm} video${rm > 1 ? "s" : ""}`, n.export && `export ${n.export} link${n.export > 1 ? "s" : ""}`].filter(Boolean);
+  $("apply").textContent = parts.length ? parts.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Nothing to apply";
+  $("apply").disabled = !parts.length;
+}
+
+$("remove-exported").addEventListener("change", updateApply);
+$("review-lists").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-undo]");
+  if (!b) return;
+  delete cur.choice[b.dataset.undo];
+  save();
+  review();
+});
+
+$("apply").addEventListener("click", async () => {
+  const n = counts(), rm = n.remove + ($("remove-exported").checked ? n.export : 0);
+  if (rm && !confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}? The list is backed up first, but YouTube has no undo.`)) return;
+  const status = $("apply-status");
+  $("apply").disabled = true;
+  showError("");
+  try {
+    await saving;
+    const res = await api("/api/apply", { id: cur.id, removeExported: $("remove-exported").checked });
+    let done = 0;
+    for (const video of res.remove) {
+      status.textContent = `Removing ${done + 1} of ${res.remove.length}…`;
+      await api("/api/remove", { id: cur.id, video });
+      done++;
+      await new Promise((r) => setTimeout(r, 600)); // human pace
+    }
+    cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`);
+    status.innerHTML = [done && `Removed ${done}.`, res.export && `Links saved to <code>${esc(res.export)}</code> <button id="copy" class="link-btn" type="button">Copy links</button>`, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
+    $("copy")?.addEventListener("click", () => navigator.clipboard.writeText(res.links.join("\n")).then(() => ($("copy").textContent = "Copied")));
+  } catch (e) {
+    showError(e.message);
+    status.textContent = "Stopped. Sorting is saved; press the button again to retry.";
+    cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`).catch(() => cur);
+  }
+  review();
+});
+
+// --- Start ---
+(async () => {
+  try {
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (id) open(await api(`/api/list?id=${encodeURIComponent(id)}`));
+    else await home();
+  } catch (e) {
+    showError(e.message);
+    home().catch(() => {});
+  }
+})();
+document.querySelector(".brand").addEventListener("click", (ev) => {
+  ev.preventDefault();
+  showError("");
+  home().catch((e) => showError(e.message));
+});

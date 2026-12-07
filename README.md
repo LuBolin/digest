@@ -63,6 +63,19 @@ Stop-ScheduledTask "Digest worker"    # stop
 .venv\Scripts\python worker\test_digest.py                        # tests
 ```
 
+## Playlist sorter
+
+A page on this PC for clearing out a YouTube playlist or Watch Later: one video at a time, keys
+`1` Remove, `2` Keep, `3` Export, `4` Later (back of the queue), `Z` Undo. The worker serves it at
+http://localhost:8790 (the **Sort** link on the Digest page, in owner mode, on a PC); alone:
+`.venv\Scripts\python worker\sorter.py`.
+
+Sorting is saved as you go in `sorter\` next to the `.env` file. Nothing changes on YouTube until the
+review screen's Remove button; the list is backed up to `sorter\backups\` first, and exported links go
+to `sorter\exports\`. Kept videos stay sorted, so loading the playlist again shows only new ones.
+Watch Later, private playlists and removing need `COOKIES_FILE` (or `COOKIES_BROWSER`). Removing uses
+YouTube's internal API with those cookies, as the YouTube page itself does.
+
 ## Adding a source
 
 Add a row to `SOURCES` in `worker/sources.py` and `docs/app.js`. If yt-dlp and the web-page fallback

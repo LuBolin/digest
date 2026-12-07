@@ -91,4 +91,33 @@ sse = [b'data: {"choices":[{"delta":{"content":"[00:01] SAY:"}}],"usage":null}\n
        b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}\n', b"data: [DONE]\n"]
 assert qwen.read_stream(sse) == ("[00:01] SAY: hi", {"prompt_tokens": 10, "completion_tokens": 3})
 
+import sorter  # noqa: E402
+
+assert sorter.list_id("https://www.youtube.com/watch?v=abc&list=PLx-1_y") == "PLx-1_y"
+assert sorter.list_id(" watch later ") == "WL" and sorter.list_id("WL") == "WL"
+try:
+    sorter.list_id("../../secrets")
+    raise AssertionError("list_id accepted a path")
+except ValueError:
+    pass
+
+with tempfile.TemporaryDirectory() as tmp:
+    vids = [{"id": v, "title": v, "channel": "c", "duration": 60} for v in "abcde"]
+    sorter.fetch_playlist = lambda pid: {"id": pid, "title": "T", "items": [dict(v) for v in vids]}
+    store = sorter.Store(tmp)
+    store.load("WL")
+    store.save("WL", {"a": "remove", "b": "keep", "c": "export", "zz": "remove", "d": "bogus"}, ["e", "zz"])
+    s = store.get("WL")
+    assert s["choice"] == {"a": "remove", "b": "keep", "c": "export"} and s["later"] == ["e"]  # unknown ids and choices dropped
+    res = store.apply("WL", remove_exported=False)
+    assert res["remove"] == ["a"] and res["links"] == ["https://www.youtube.com/watch?v=c"]
+    assert Path(res["export"]).read_text() == "https://www.youtube.com/watch?v=c\n"
+    assert len(json.loads(Path(res["backup"]).read_text(encoding="utf-8"))["items"]) == 5
+    assert store.get("WL")["choice"]["c"] == "keep"  # exported once, then treated as kept
+    store.removed("WL", "a")
+    vids = vids[1:] + [{"id": "f", "title": "f", "channel": "c", "duration": 1}]  # YouTube now has b-f
+    s = store.load("WL")
+    assert [i["id"] for i in s["items"]] == list("bcdef") and s["choice"] == {"b": "keep", "c": "keep"} and s["later"] == ["e"]
+    assert store.lists() == [{"id": "WL", "title": "T", "count": 5, "left": 3}]
+
 print("all tests passed")

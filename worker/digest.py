@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import qwen  # noqa: E402
+import sorter  # noqa: E402
 import sources  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -270,6 +271,7 @@ def main():
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
     threading.Thread(target=beat_forever, daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent,), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:

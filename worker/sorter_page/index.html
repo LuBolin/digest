@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sorter</title>
+<link rel="icon" href="https://lubolin.github.io/digest/icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="sorter.css">
+<script src="sorter.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">Sorter</a>
+  <form id="load-form" class="load-form">
+    <input id="load-url" type="text" placeholder="Playlist link, or WL for Watch Later" aria-label="Playlist" required>
+    <button class="btn">Load</button>
+  </form>
+  <a class="digest-link" href="https://lubolin.github.io/digest/">Digest</a>
+</header>
+
+<main class="wrap">
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="home">
+    <p class="eyebrow">Playlists</p>
+    <div id="lists" class="lists"></div>
+  </section>
+
+  <section id="sort" hidden>
+    <div class="bar">
+      <h1 id="list-title" class="display"></h1>
+      <p id="counts" class="counts"></p>
+      <button id="to-review" class="btn-ghost" type="button">Review</button>
+    </div>
+    <article id="card" class="card"></article>
+    <div class="choices" role="group" aria-label="Sort this video">
+      <button class="choice c-remove" data-choice="remove" type="button"><kbd>1</kbd>Remove</button>
+      <button class="choice c-keep" data-choice="keep" type="button"><kbd>2</kbd>Keep</button>
+      <button class="choice c-export" data-choice="export" type="button"><kbd>3</kbd>Export</button>
+      <button class="choice c-later" data-choice="later" type="button"><kbd>4</kbd>Later</button>
+    </div>
+    <p class="hint"><button id="undo" class="link-btn" type="button">Undo</button> <kbd>Z</kbd></p>
+  </section>
+
+  <section id="review" hidden>
+    <div class="bar">
+      <h1 class="display">Review</h1>
+      <button id="back-sort" class="btn-ghost" type="button">Back to sorting</button>
+    </div>
+    <div id="review-lists" class="review-lists"></div>
+    <div class="apply">
+      <label class="check"><input id="remove-exported" type="checkbox"> Also remove exported videos</label>
+      <button id="apply" class="btn" type="button"></button>
+      <p id="apply-status" class="muted" role="status"></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>
