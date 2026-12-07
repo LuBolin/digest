@@ -20,7 +20,7 @@ import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import yt_dlp
 
@@ -30,7 +30,8 @@ PORT = 8790
 PAGE = Path(__file__).parent / "sorter_page"
 FILES = {"/": PAGE / "index.html", "/sorter.js": PAGE / "sorter.js", "/sorter.css": PAGE / "sorter.css",
          "/style.css": Path(__file__).resolve().parent.parent / "docs" / "style.css"}
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
+         ".jpg": "image/jpeg", ".png": "image/png", ".webmanifest": "application/manifest+json"}
 CHOICES = {"remove", "keep", "export"}
 LOGIN_HINT = "needs your YouTube login: press Log in at the top"
 LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/"
@@ -357,6 +358,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self.trusted():
             return self.send(403, {"error": "forbidden"})
         url = urlparse(self.path)
+        if url.path == "/digest":
+            self.send_response(301)
+            self.send_header("Location", "/digest/")
+            return self.end_headers()
+        if url.path.startswith("/digest/"):  # the Digest page from this PC's copy: edits work in any browser, no waiting for Pages
+            docs = library.DOCS.resolve()
+            f = (docs / (unquote(url.path.removeprefix("/digest/")) or "index.html")).resolve()
+            if docs in f.parents and f.is_file() and f.suffix in TYPES:
+                return self.send(200, f.read_bytes(), TYPES[f.suffix])
+            return self.send(404, {"error": "not found"})
         if url.path in FILES:
             f = FILES[url.path]
             return self.send(200, f.read_bytes(), TYPES[f.suffix])

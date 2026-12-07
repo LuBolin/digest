@@ -51,6 +51,7 @@ const state = { rows: [], inbox: [], beat: null, filter: "all", cache: {}, lib: 
 
 // Owner mode: open the page once with ?owner on each of your devices.
 const params = new URLSearchParams(location.search);
+if (location.origin === LOCAL) localStorage.setItem("digestOwner", "1"); // served by the worker on your PC
 if (params.has("owner")) localStorage.setItem("digestOwner", params.get("owner") === "0" ? "" : "1");
 const shared = params.get("url") || findUrl(params.get("text")) || findUrl(params.get("title"));
 if (shared) localStorage.setItem("digestOwner", "1"); // only you share into it
@@ -197,9 +198,14 @@ function renderFilters() {
     btn("pending", "Pending", count((i) => i.status === "pending" || i.status === "processing")) +
     btn("failed", "Failed", count((i) => i.status === "failed")) +
     btn("archived", "Archived", state.archived.size);
-  if (state.lib.groups.length || state.editable) {
+  // a browser that won't let a public page reach localhost: the worker serves this page itself too
+  const elsewhere = !state.editable && document.body.classList.contains("is-owner") && matchMedia("(pointer: fine)").matches && online();
+  if (state.lib.groups.length || state.editable || elsewhere) {
     const busy = state.jobs.suggest?.state === "running";
     html += `<p class="eyebrow">Groups</p>` + state.lib.groups.map((g) => `<button type="button" class="filter" data-filter="g:${g.id}" data-group="${g.id}" aria-pressed="${state.filter === `g:${g.id}`}">${esc(g.name)} <span>${g.entries.filter(rowOf).length}</span></button>`).join("");
+    if (elsewhere) {
+      html += `<div class="group-actions"><a class="link-btn" href="${LOCAL}/digest/${esc(location.hash)}">Edit on this PC</a></div>`;
+    }
     if (state.editable) {
       html += `<div class="group-actions"><button type="button" class="link-btn" data-new-group>New group</button>` +
         `<button type="button" class="link-btn" data-suggest ${busy ? "disabled" : ""}>${busy ? "Suggesting…" : "Suggest group"}</button></div>`;
@@ -324,7 +330,7 @@ async function renderGroup(id) {
   }
   html += `</div>`;
   if (job.state === "error") html += `<p class="error-line">The last digest failed: ${esc(job.message)}</p>`;
-  if (running) html += `<p class="muted">Reading ${rows.length} entries. This takes a minute or two.</p>`;
+  if (running) html += `<p class="muted">Reading ${rows.length} ${rows.length === 1 ? "entry" : "entries"}. This takes a minute or two.</p>`;
   if (d) {
     const ref = (ns) => ns.map((n) => (d.entries.includes(n)
       ? `<a class="ref" href="#/e/${n}" title="${esc(rowOf(n)?.title || "#" + n)}">${d.entries.indexOf(n) + 1}</a>` : "")).join("");

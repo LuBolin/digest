@@ -247,7 +247,7 @@ Write in {lang}. Be terse.
 - overview: at most 4 sentences: what these entries add up to about the topic.
 - sections: 2-6 themes, each a title of at most 4 words and 2-8 points of at most 25 words.
   A point merges what several entries say when they agree, and says so when they disagree.
-  Each point lists the entry numbers (#n) it comes from.
+  Each point lists the entry numbers (#n) it comes from in entries; don't write them in the text.
 - tools: the tools the entries name that matter for the topic, with what each does in at most 6 words and the entries that name it.
 Drop what is not about the topic."""
 

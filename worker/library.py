@@ -7,6 +7,7 @@ Changes are written at once and pushed after a quiet half minute, so a burst of 
 import json
 import logging
 import os
+import re
 import subprocess
 import threading
 from datetime import datetime, timezone
@@ -156,6 +157,7 @@ def digest_group(gid):
     for section in out["sections"]:  # only cite entries that are in the group
         for p in section["points"]:
             p["entries"] = [n for n in p["entries"] if n in members]
+            p["text"] = re.sub(r"\s*\(#\d+(?:,\s*#?\d+)*\)", "", p["text"])  # the page shows the sources as links
     for t in out["tools"]:
         t["entries"] = [n for n in t["entries"] if n in members]
     GROUPS.mkdir(parents=True, exist_ok=True)
