@@ -218,6 +218,21 @@ $("apply").addEventListener("click", async () => {
   review();
 });
 
+// --- YouTube login: a separate browser window on this PC; the server reads the login once it closes ---
+async function loginStatus() {
+  const s = await api("/api/login");
+  const busy = s.state === "waiting" || s.state === "reading";
+  const btn = $("login");
+  btn.className = s.loggedIn && !busy ? "link-btn" : "btn-ghost";
+  btn.textContent = s.loggedIn ? "Log in again" : "Log in to YouTube";
+  btn.disabled = busy;
+  $("login-status").textContent = busy || s.state === "error" ? s.message : s.loggedIn ? "Logged in" : "";
+  if (s.state === "done" && $("error").textContent.includes("login")) showError("");
+  if (busy) setTimeout(() => loginStatus().catch(() => {}), 1500);
+}
+$("login").addEventListener("click", () => api("/api/login", {}).then(loginStatus).catch((e) => showError(e.message)));
+loginStatus().catch(() => {});
+
 // --- Start ---
 (async () => {
   try {

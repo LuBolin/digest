@@ -120,4 +120,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [i["id"] for i in s["items"]] == list("bcdef") and s["choice"] == {"b": "keep", "c": "keep"} and s["later"] == ["e"]
     assert store.lists() == [{"id": "WL", "title": "T", "count": 5, "left": 3}]
 
+    for k in ("COOKIES_FILE", "COOKIES_BROWSER"):
+        digest.os.environ.pop(k, None)
+    assert not sorter.logged_in()
+    sorter.write_cookies([{"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1.9e9, "name": "LOGIN_INFO", "value": "v"},
+                          {"domain": "www.youtube.com", "path": "/", "secure": False, "expires": -1, "name": "s", "value": "x"}],
+                         sorter.DIR / "cookies.txt")
+    assert (sorter.DIR / "cookies.txt").read_text().splitlines()[1:] == [
+        ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tv", "www.youtube.com\tFALSE\t/\tFALSE\t0\ts\tx"]
+    assert sorter.logged_in() and sorter.ydl().params["cookiefile"] == str(sorter.DIR / "cookies.txt")
+
 print("all tests passed")

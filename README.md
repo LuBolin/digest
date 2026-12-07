@@ -73,8 +73,10 @@ http://localhost:8790 (the **Sort** link on the Digest page, in owner mode, on a
 Sorting is saved as you go in `sorter\` next to the `.env` file. Nothing changes on YouTube until the
 review screen's Remove button; the list is backed up to `sorter\backups\` first, and exported links go
 to `sorter\exports\`. Kept videos stay sorted, so loading the playlist again shows only new ones.
-Watch Later, private playlists and removing need `COOKIES_FILE` (or `COOKIES_BROWSER`). Removing uses
-YouTube's internal API with those cookies, as the YouTube page itself does.
+Watch Later, private playlists and removing need your YouTube login: press **Log in to YouTube**. It
+opens a Chrome window with a profile of its own (`sorter\browser\`); log in, close the window, and the
+sorter copies the login to `sorter\cookies.txt`. `COOKIES_FILE` / `COOKIES_BROWSER` still work and win.
+Removing uses YouTube's internal API with those cookies, as the YouTube page itself does.
 
 ## Adding a source
 

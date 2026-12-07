@@ -2,12 +2,18 @@
 
 The worker serves it at http://localhost:8790. To run it alone: python worker/sorter.py
 Sorting is saved as you go. Nothing changes on YouTube until you press Remove on the review screen;
-the list is backed up first. Watch Later and private playlists need COOKIES_FILE or COOKIES_BROWSER.
+the list is backed up first. Watch Later, private playlists and removing need your YouTube login:
+the page's Log in button, or COOKIES_FILE / COOKIES_BROWSER in the settings file.
 """
+import base64
 import json
 import logging
 import os
 import re
+import socket
+import subprocess
+import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -21,7 +27,13 @@ FILES = {"/": PAGE / "index.html", "/sorter.js": PAGE / "sorter.js", "/sorter.cs
          "/style.css": Path(__file__).resolve().parent.parent / "docs" / "style.css"}
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 CHOICES = {"remove", "keep", "export"}
-LOGIN_HINT = "needs your YouTube login: set COOKIES_FILE (or COOKIES_BROWSER) in the settings file"
+LOGIN_HINT = "needs your YouTube login: press Log in at the top"
+LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/"
+BROWSERS = [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"]
+DIR = Path.home() / ".digest" / "sorter"  # set by Store
+login = {"state": "idle", "message": ""}
 log = logging.getLogger("digest.sorter")
 
 
@@ -30,6 +42,8 @@ def ydl():
             "js_runtimes": {"node": {}}}
     if os.environ.get("COOKIES_FILE"):
         opts["cookiefile"] = os.environ["COOKIES_FILE"]
+    elif (DIR / "cookies.txt").exists():  # written by the Log in button
+        opts["cookiefile"] = str(DIR / "cookies.txt")
     elif os.environ.get("COOKIES_BROWSER"):
         opts["cookiesfrombrowser"] = (os.environ["COOKIES_BROWSER"],)
     return yt_dlp.YoutubeDL(opts)
@@ -73,11 +87,101 @@ def remove_video(pid, video_id):
         raise RuntimeError(f"YouTube didn't remove {video_id}: {json.dumps(res)[:300]}")
 
 
+def logged_in():
+    p = DIR / "cookies.txt"
+    return bool(os.environ.get("COOKIES_FILE") or os.environ.get("COOKIES_BROWSER")
+                or (p.exists() and "\tLOGIN_INFO\t" in p.read_text(encoding="utf-8")))
+
+
+def browser_exe():
+    exe = next((b for b in BROWSERS if Path(b).exists()), None)
+    if not exe:
+        raise RuntimeError("no Chrome or Edge found for the login window")
+    return exe
+
+
+def run_login():
+    """Open a browser window with a profile of its own; once you close it, copy its cookies to cookies.txt.
+    The profile stays, so logging in again later is usually one click."""
+    profile = DIR / "browser"
+    try:
+        login.update(state="waiting", message="Log in in the window that opened, then close it.")
+        subprocess.run([browser_exe(), f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
+                        "--new-window", LOGIN_URL])
+        login.update(state="reading", message="Reading your login…")
+        cookies = read_cookies(profile)
+        write_cookies(cookies, DIR / "cookies.txt")
+        ok = any(c["name"] == "LOGIN_INFO" for c in cookies)
+        login.update(state="done" if ok else "error",
+                     message="Logged in." if ok else "No YouTube login found. Log in, then close the window.")
+        log.info("Sorter login: %s", login["message"])
+    except Exception as e:
+        log.exception("Sorter login failed")
+        login.update(state="error", message=f"Login failed: {e}")
+
+
+def read_cookies(profile):
+    """Chrome encrypts its cookie store, so start the profile headless and ask it over the DevTools protocol."""
+    port_file = profile / "DevToolsActivePort"
+    port_file.unlink(missing_ok=True)
+    proc = subprocess.Popen([browser_exe(), "--headless=new", f"--user-data-dir={profile}", "--remote-debugging-port=0",
+                             "--no-first-run", "about:blank"])
+    try:
+        for _ in range(150):
+            lines = port_file.read_text().split() if port_file.exists() else []
+            if len(lines) == 2:
+                break
+            time.sleep(0.1)
+        else:
+            raise RuntimeError("the browser didn't start")
+        return cdp(int(lines[0]), lines[1], "Storage.getCookies")["result"]["cookies"]
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def cdp(port, path, method):
+    """One DevTools call over a bare WebSocket (stdlib only): send a masked text frame, read until our reply."""
+    with socket.create_connection(("127.0.0.1", port), timeout=15) as s:
+        key = base64.b64encode(os.urandom(16)).decode()
+        s.sendall(f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
+        f = s.makefile("rb")
+        if b" 101 " not in f.readline():
+            raise RuntimeError("the browser refused the DevTools connection")
+        while f.readline() not in (b"\r\n", b""):
+            pass
+        payload, mask = json.dumps({"id": 1, "method": method}).encode(), os.urandom(4)
+        s.sendall(bytes([0x81, 0x80 | len(payload)]) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+        msg = b""
+        while True:
+            head = f.read(2)
+            if len(head) < 2:
+                raise RuntimeError("the browser closed the DevTools connection")
+            n = head[1] & 0x7F
+            n = int.from_bytes(f.read({126: 2, 127: 8}[n]), "big") if n >= 126 else n
+            msg += f.read(n)
+            if head[0] & 0x80:  # last frame of the message
+                reply, msg = json.loads(msg), b""
+                if reply.get("id") == 1:
+                    return reply
+
+
+def write_cookies(cookies, path):
+    rows = ["# Netscape HTTP Cookie File"]
+    for c in cookies:
+        d = c["domain"]
+        rows.append("\t".join([d, "TRUE" if d.startswith(".") else "FALSE", c["path"], "TRUE" if c["secure"] else "FALSE",
+                               str(max(0, int(c["expires"]))), c["name"], c["value"]]))
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
 class Store:
     """One JSON file per playlist: its videos, your choices, and the Later queue."""
 
     def __init__(self, folder):
-        self.dir = Path(folder) / "sorter"
+        global DIR
+        self.dir = DIR = Path(folder) / "sorter"
         self.dir.mkdir(parents=True, exist_ok=True)
 
     def path(self, pid):
@@ -172,6 +276,8 @@ class Handler(BaseHTTPRequestHandler):
             f = FILES[url.path]
             return self.send(200, f.read_bytes(), TYPES[f.suffix])
         try:
+            if url.path == "/api/login":
+                return self.send(200, {**login, "loggedIn": logged_in()})
             if url.path == "/api/lists":
                 return self.send(200, self.store.lists())
             if url.path == "/api/list":
@@ -187,6 +293,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             path = urlparse(self.path).path
+            if path == "/api/login":
+                if login["state"] not in ("waiting", "reading"):
+                    threading.Thread(target=run_login, daemon=True).start()
+                    login.update(state="waiting", message="Opening the login window…")
+                return self.send(200, {**login, "loggedIn": logged_in()})
             if path == "/api/load":
                 return self.send(200, self.store.load(body["url"]))
             if path == "/api/save":

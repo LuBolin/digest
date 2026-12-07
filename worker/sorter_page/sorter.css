@@ -1,7 +1,9 @@
 /* Sorter page; colours, type and buttons come from the Digest stylesheet (style.css) */
 .load-form { flex: 1 1 320px; display: flex; gap: 8px; }
 .load-form input { flex: 1; min-width: 0; height: 40px; padding: 0 16px; border: 1px solid var(--border); border-radius: .75rem; background: var(--bg); }
-.digest-link { margin-left: auto; padding: 0 14px; font-weight: 700; text-decoration: none; }
+.login { display: flex; align-items: center; gap: 10px; margin-left: auto; font-size: 14px; }
+.login .link-btn { min-height: 40px; padding: 0 4px; }
+.digest-link { padding: 0 14px; font-weight: 700; text-decoration: none; }
 .wrap { width: min(100% - 2rem, 52rem); margin: 0 auto 64px; }
 .error { margin: 0 0 16px; padding: 12px 16px; border: 1px solid var(--danger); border-radius: .75rem; color: var(--danger); background: var(--surface); }
 .empty { color: var(--muted); }
