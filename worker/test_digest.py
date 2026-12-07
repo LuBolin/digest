@@ -52,7 +52,35 @@ with tempfile.TemporaryDirectory() as d:  # settings file: comments, blanks, rel
     assert (digest.MODEL, digest.LANG, digest.POLL_SECONDS, os.environ["TEST_DIGEST_KEY"]) == ("claude-test", "English", 30, "abc")
     env.write_text("DIGEST_POLL_SECONDS=soon\n", encoding="utf-8")
     digest.load_settings()
-    assert (digest.MODEL, digest.POLL_SECONDS, "TEST_DIGEST_KEY" in os.environ) == ("claude-opus-5-5", 60, False)
+    assert (digest.MODEL, digest.POLL_SECONDS, "TEST_DIGEST_KEY" in os.environ) == ("", 60, False)
+
+calls = []  # failed links: first failure retries once, second marks failed with a comment
+digest.set_label = lambda n, add=None, remove=None: calls.append(("label", add, remove))
+digest.gh = lambda path, *a: calls.append(("gh", path.rsplit("/", 1)[-1]))
+digest.build_entry = lambda *a: (_ for _ in ()).throw(RuntimeError("connection reset"))
+issue = {"number": 9, "title": "https://youtu.be/x", "body": "", "created_at": "2026-12-07T00:00:00Z", "labels": []}
+digest.process(issue)
+assert ("label", "retried", None) in calls and ("label", "failed", None) not in calls, calls
+calls.clear()
+digest.process(dict(issue, labels=[{"name": "retried"}]))
+assert ("label", "failed", None) in calls and ("gh", "comments") in calls, calls
+
+import summarize  # noqa: E402
+
+
+def objects(node):
+    if isinstance(node, dict):
+        yield from ([node] if node.get("type") == "object" else [])
+        for v in node.values():
+            yield from objects(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from objects(v)
+
+
+strict = summarize.strict_schema(summarize.Summary.model_json_schema())
+found = list(objects(strict))
+assert len(found) >= 6 and all(o["additionalProperties"] is False and o["required"] == list(o["properties"]) for o in found)
 
 import qwen  # noqa: E402
 

@@ -15,11 +15,15 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Claude runs through the Claude Code CLI on this PC, on your Claude subscription. Sign it in once:
+Entries are written through a CLI on this PC, on your subscription: the Codex CLI (ChatGPT) by default,
+or the Claude Code CLI with `DIGEST_AI=claude`. Both run with every tool off. Sign in once:
 
 ```powershell
-claude auth login
+codex login          # default
+claude auth login    # only for DIGEST_AI=claude
 ```
+
+A failed link is retried once on the next check; a second failure labels it `failed`.
 
 All settings live in one `.env` file outside the repo, named by the `DIGEST_ENV` user variable
 (default `%USERPROFILE%\.digest.env`). On my PC that's `W:\Digest\.env`, which lists every setting with
@@ -30,8 +34,10 @@ DASHSCOPE_API_KEY=      # Qwen Omni watches videos (~$0.08/hour of video); empty
 QWEN_BASE_URL=          # your Model Studio region's compatible-mode URL
 DIGEST_POLL_SECONDS=60  # seconds between checks for new links (min 10)
 DIGEST_REPO=LuBolin/digest
-DIGEST_MODEL=           # claude-opus-5-5
+DIGEST_AI=codex         # codex (ChatGPT) or claude
+DIGEST_MODEL=           # codex: the Codex CLI's default; claude: claude-opus-5-5
 DIGEST_LANG=            # English
+CODEX_BIN=              # codex on PATH
 CLAUDE_BIN=             # claude.exe on PATH, else the copy bundled with the desktop app
 COOKIES_FILE=           # Netscape cookies.txt for Bilibili / Xiaohongshu logins
 COOKIES_BROWSER=        # or read cookies from a browser, e.g. firefox (Chrome on Windows doesn't work)

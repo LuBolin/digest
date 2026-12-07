@@ -1,4 +1,4 @@
-"""Claude calls, through the Claude Code CLI on this PC (your subscription): pick video moments, write the entry."""
+"""Model calls through the Codex or Claude Code CLI on this PC (your subscriptions): pick video moments, write the entry."""
 import base64
 import glob
 import json
@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Literal, Optional
 
 from pydantic import BaseModel
@@ -96,6 +97,64 @@ def claude_exe():
 
 
 def call(model, system, content, schema, effort):
+    """One model turn whose output must match schema, on the AI that DIGEST_AI names: codex (default) or claude."""
+    if os.environ.get("DIGEST_AI", "codex").lower() == "claude":
+        return claude_call(model or "claude-opus-5-5", system, content, schema, effort)
+    return codex_call(model, system, content, schema, effort)
+
+
+# Everything Codex could act with; the content is untrusted, so it gets no shell, browser, web, plugins or agents.
+CODEX_OFF = ["shell_tool", "unified_exec", "code_mode_host", "multi_agent", "plugins", "remote_plugin", "apps",
+             "browser_use", "browser_use_external", "in_app_browser", "computer_use", "image_generation", "view_image",
+             "sleep_tool", "hooks", "goals", "tool_suggest", "skill_search", "skill_mcp_dependency_install"]
+
+
+def strict_schema(node):
+    """OpenAI structured output wants every object closed: additionalProperties false, all properties required."""
+    if isinstance(node, dict):
+        node = {k: strict_schema(v) for k, v in node.items()}
+        if node.get("type") == "object" and "properties" in node:
+            node["additionalProperties"] = False
+            node["required"] = list(node["properties"])
+    elif isinstance(node, list):
+        node = [strict_schema(v) for v in node]
+    return node
+
+
+def codex_call(model, system, content, schema, effort):
+    """One headless Codex turn on your ChatGPT subscription: tools off, no user config, read-only sandbox, empty folder."""
+    exe = os.environ.get("CODEX_BIN") or shutil.which("codex")
+    if not exe:
+        raise RuntimeError("Codex CLI not found: install it or set CODEX_BIN")
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        text, images = [system], []
+        for block in [{"type": "text", "text": content}] if isinstance(content, str) else content:
+            if block["type"] == "image":
+                images.append(tmp / f"image{len(images) + 1}.jpg")
+                images[-1].write_bytes(base64.b64decode(block["source"]["data"]))
+                text.append(f"(attached image {len(images)})")
+            else:
+                text.append(block["text"])
+        (tmp / "schema.json").write_text(json.dumps(strict_schema(schema.model_json_schema())), encoding="utf-8")
+        args = [exe, "exec", *[a for f in CODEX_OFF for a in ("--disable", f)], "--ignore-user-config", "--ignore-rules",
+                "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-c", 'web_search="disabled"',
+                "-c", f'model_reasoning_effort="{effort}"', "-C", str(tmp),
+                "--output-schema", str(tmp / "schema.json"), "-o", str(tmp / "out.json")]
+        if model:
+            args += ["-m", model]
+        for path in images:  # last: -i takes several values; the prompt comes on stdin
+            args += ["-i", str(path)]
+        r = subprocess.run(args, input="\n\n".join(text), capture_output=True, text=True, encoding="utf-8", timeout=900)
+        out = tmp / "out.json"
+        try:
+            return schema.model_validate_json(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            why = (r.stderr.strip().splitlines() or [f"exit code {r.returncode}"])[-1][:300]
+            raise RuntimeError(f"Codex returned no usable summary: {why}") from None
+
+
+def claude_call(model, system, content, schema, effort):
     """One headless Claude Code turn: no tools, MCP servers, settings or project files; output must match schema."""
     args = [
         claude_exe(), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",

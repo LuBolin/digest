@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from datetime import datetime, timezone
@@ -64,7 +65,7 @@ def load_settings():
     REPO = os.environ.get("DIGEST_REPO", "LuBolin/digest")
     OWNER = REPO.split("/")[0]
     SITE = f"https://{OWNER.lower()}.github.io/{REPO.split('/')[1]}/"
-    MODEL = os.environ.get("DIGEST_MODEL", "claude-opus-5-5")
+    MODEL = os.environ.get("DIGEST_MODEL", "")  # empty: the default model of the AI that DIGEST_AI picks
     LANG = os.environ.get("DIGEST_LANG", "English")
     COOKIES = os.environ.get("COOKIES_BROWSER") or None
     WHISPER = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
@@ -120,6 +121,16 @@ def heartbeat():
         gh(f"repos/{REPO}/issues/{found[0]['number']}", "-X", "PATCH", "-f", f"body={now()}")
     else:
         gh(f"repos/{REPO}/issues", "-f", "title=Worker status", "-f", f"body={now()}", "-f", "labels[]=status")
+
+
+def beat_forever():
+    """Heartbeat every minute, also while a long video is processing, so the page can trust it alone."""
+    while True:
+        try:
+            heartbeat()
+        except Exception as e:  # offline: the page shows "PC offline" until one gets through
+            log.warning("Heartbeat failed: %s", e)
+        time.sleep(60)
 
 
 def build_entry(url, note, work, n, added):
@@ -211,8 +222,13 @@ def process(issue):
         log.error("#%s failed: %s\n%s", n, e, traceback.format_exc())
         msg = str(e).strip().splitlines()[0][:300] if str(e).strip() else type(e).__name__
         set_label(n, remove="processing")
+        if url and "retried" not in labels(issue):
+            # One automatic retry on the next check: most failures are a connection dropped by sleep or a network blip.
+            log.info("#%s will retry once", n)
+            set_label(n, add="retried")
+            return
         set_label(n, add="failed")
-        gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body=Failed: {msg}\n\nRemove the `failed` label to retry.")
+        gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body=Failed twice: {msg}\n\nRemove the `failed` label to try again.")
 
 
 def setup_logging():
@@ -249,9 +265,10 @@ def main():
         log.info("Another worker is already running.")
         return
 
-    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("status", "aa9d8d")):
+    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
+    threading.Thread(target=beat_forever, daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:
@@ -259,10 +276,8 @@ def main():
             load_settings()
             log.info("Settings reloaded (every %ss)", POLL_SECONDS)
         try:
-            heartbeat()
             for issue in open_issues():
                 process(issue)
-                heartbeat()
         except Exception as e:  # network down, gh logged out: keep trying
             log.error("Loop error: %s", e)
         if args.once:

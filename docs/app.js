@@ -67,15 +67,17 @@ async function load() {
       status: names.includes("failed") ? "failed" : names.includes("processing") ? "processing" : "pending",
     });
   }
+  if (!online()) for (const i of state.inbox) if (i.status === "processing") i.status = "pending"; // PC went off mid-link
   render();
 }
+
+const online = () => !!state.beat && (Date.now() - new Date(state.beat)) / 6e4 < 5; // the worker beats every minute
 
 function workerStatus() {
   const el = $("worker");
   const waiting = state.inbox.filter((i) => i.status === "pending").length;
   const busy = state.inbox.some((i) => i.status === "processing");
-  const age = state.beat ? (Date.now() - new Date(state.beat)) / 6e4 : Infinity;
-  const on = age < 5 || busy;
+  const on = online();
   el.className = "worker " + (on ? "on" : "off");
   const wait = waiting ? ` · ${waiting} waiting` : "";
   el.textContent = busy ? `Processing…${wait}` : on ? `PC online${wait}` : state.beat ? `PC offline${wait}` : "PC not set up yet";
