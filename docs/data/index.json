@@ -12,6 +12,7 @@
    "tip",
    "tool",
    "trend"
-  ]
+  ],
+  "kind": "skip"
  }
 ]

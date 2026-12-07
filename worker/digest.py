@@ -183,6 +183,7 @@ def write_index(entry):
     rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
     row = {k: entry[k] for k in ("n", "title", "source", "added", "processed", "duration")}
     row["verdict"] = entry["verdict"]["text"]
+    row["kind"] = entry["verdict"].get("kind")  # skip / skim / watch, shown in the list
     row["kinds"] = sorted({t["type"] for t in entry["takeaways"]})
     rows = [r for r in rows if r["n"] != entry["n"]] + [row]
     rows.sort(key=lambda r: r["added"], reverse=True)

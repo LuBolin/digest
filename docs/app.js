@@ -38,6 +38,13 @@ function atTime(url, source, t) {
   return url;
 }
 
+const KIND = { watch: "Watch", skim: "Skim", skip: "Skip" };
+const svg = (d, extra = "") => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${d}</svg>`;
+const ICON = {
+  play: svg('<path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>'),
+  arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  out: svg('<path d="M14 5h5v5M19 5l-8 8M18 14v5H5V6h5"/>'),
+};
 const $ = (id) => document.getElementById(id);
 const state = { rows: [], inbox: [], beat: null, filter: "all", cache: {} };
 
@@ -86,13 +93,16 @@ function workerStatus() {
 function renderFilters() {
   const all = [...state.inbox, ...state.rows];
   const count = (f) => all.filter(f).length;
-  const btn = (key, text, n, cls = "") =>
-    `<button type="button" class="filter ${cls}" data-filter="${key}" aria-pressed="${state.filter === key}">${text} <span>${n}</span></button>`;
+  // Empty filters are hidden, except the one in use, so it can be switched off.
+  const btn = (key, text, n) => (n || key === "all" || state.filter === key
+    ? `<button type="button" class="filter" data-filter="${key}" aria-pressed="${state.filter === key}">${text} <span>${n}</span></button>` : "");
   let html = `<p class="eyebrow">Status</p>` + btn("all", "All", all.length) +
     btn("pending", "Pending", count((i) => i.status === "pending" || i.status === "processing")) +
     btn("failed", "Failed", count((i) => i.status === "failed"));
+  const kinds = Object.keys(KIND).map((k) => btn(k, KIND[k], count((i) => i.kind === k))).join("");
+  if (kinds) html += `<p class="eyebrow">Verdict</p>` + kinds;
   const used = SOURCES.filter(([code]) => all.some((i) => i.source === code));
-  if (used.length) html += `<p class="eyebrow">Source</p>` + used.map(([code, name]) => btn(code, name, count((i) => i.source === code), "source")).join("");
+  if (used.length) html += `<p class="eyebrow">Source</p>` + used.map(([code, name]) => btn(code, name, count((i) => i.source === code))).join("");
   $("filters").innerHTML = html;
 }
 
@@ -101,6 +111,7 @@ function passes(item) {
   if (f === "all") return true;
   if (f === "pending") return item.status === "pending" || item.status === "processing";
   if (f === "failed") return item.status === "failed";
+  if (f in KIND) return item.kind === f;
   return item.source === f;
 }
 
@@ -120,35 +131,37 @@ function renderLog(current) {
       const shown = it.url ? it.url.replace(/^https?:\/\/(www\.)?/, "") : `Issue #${it.n}`;
       html += `<a class="row" href="${esc(it.issue)}" target="_blank" rel="noopener"><span class="row-title raw">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
     } else {
-      html += `<a class="row" href="#/e/${it.n}" ${it.n === current ? 'aria-current="true"' : ""}><span class="row-title">${esc(it.title)}</span><time>${hhmm(it.processed)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span>${esc(it.verdict)}</span></span></a>`;
+      const kind = KIND[it.kind] ? `<b class="kind-${it.kind}">${KIND[it.kind]}</b> ` : "";
+      html += `<a class="row" href="#/e/${it.n}" ${it.n === current ? 'aria-current="true"' : ""}><span class="row-title">${esc(it.title)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span>${kind}${esc(it.verdict)}</span></span></a>`;
     }
   }
   $("log").innerHTML = html;
+  $("log").querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
 }
 
 async function renderEntry(n) {
   const box = $("entry");
   if (n == null) { box.innerHTML = `<p class="empty">${state.rows.length ? "Pick an entry." : "Entries show up here once your PC processes a link."}</p>`; return; }
-  const e = state.cache[n] || (state.cache[n] = await fetch(`entries/${n}.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-  if (!e) { box.innerHTML = `<a class="btn-ghost back" href="#/">Back</a><p class="empty">Couldn't load this entry.</p>`; return; }
+  // no-cache: a reprocessed entry shows at once instead of after the 10-minute Pages cache
+  const e = state.cache[n] || (state.cache[n] = await fetch(`entries/${n}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  if (!e) { box.innerHTML = `<p class="empty">Couldn't load this entry.</p>`; return; }
   const ts = (t) => (t == null ? "" : `<a class="ts" href="${esc(safeUrl(atTime(e.url, e.source, t)))}" target="_blank" rel="noopener">${mmss(t)}</a>`);
   const v = e.verdict;
-  let html = `<a class="btn-ghost back" href="#/">Back</a>
-  <div class="entry-head">
-    <p class="eyebrow">${esc(label(e.source))}${e.duration ? " · " + mmss(e.duration) : ""}${e.author ? " · " + esc(e.author) : ""}</p>
+  const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`].filter(Boolean);
+  let html = `<div class="entry-head">
     <h1>${esc(e.title)}</h1>
-    <div class="entry-meta">Added ${esc(dayLabel(e.added))} ${hhmm(e.added)} · processed ${hhmm(e.processed)}
-      <a class="btn-ghost" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">Open original</a></div>
+    <div class="entry-meta"><span>${meta.map(esc).join(" · ")}</span>
+      <a class="btn-ghost" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">Open original ${ICON.out}</a></div>
   </div>
-  <div class="verdict"><strong>${esc(v.text)}</strong>${v.watch_from != null ? `<a class="btn" href="${esc(safeUrl(atTime(e.url, e.source, v.watch_from)))}" target="_blank" rel="noopener">▶ Play ${mmss(v.watch_from)}</a>` : ""}</div>
+  <div class="verdict kind-${esc(v.kind)}"><span class="kind-label">${KIND[v.kind] || ""}</span><strong>${esc(v.text)}</strong>${v.watch_from != null ? `<a class="btn" href="${esc(safeUrl(atTime(e.url, e.source, v.watch_from)))}" target="_blank" rel="noopener">${ICON.play} Play from ${mmss(v.watch_from)}</a>` : ""}</div>
   <p class="tldr">${esc(e.tldr)}</p>`;
   if (e.diagram && e.diagram.steps.length) {
     html += `<div class="section"><p class="eyebrow">${esc(e.diagram.title)}</p><div class="flow">${e.diagram.steps
-      .map((s) => `<div>${esc(s)}</div>`).join('<span class="arrow" aria-hidden="true">→</span>')}</div></div>`;
+      .map((s) => `<div>${esc(s)}</div>`).join(`<span class="arrow" aria-hidden="true">${ICON.arrow}</span>`)}</div></div>`;
   }
   if (e.takeaways.length) {
-    html += `<div class="section"><p class="eyebrow">Takeaways</p><div class="takeaways">${e.takeaways
-      .map((t) => `<span class="eyebrow">${esc(t.type)}</span><span>${esc(t.text)}</span><span>${ts(t.t)}</span>`).join("")}</div></div>`;
+    html += `<div class="section"><p class="eyebrow">Takeaways</p><ul class="takeaways">${e.takeaways
+      .map((t) => `<li><span class="tk-type">${esc(t.type)}</span><span>${esc(t.text)}</span>${ts(t.t)}</li>`).join("")}</ul></div>`;
   }
   if (e.moments.length) {
     html += `<div class="moments">${e.moments.map((m) => `<a href="${esc(safeUrl(atTime(e.url, e.source, m.t)))}" target="_blank" rel="noopener">
@@ -213,6 +226,13 @@ $("sheet-form").addEventListener("submit", (ev) => {
   if (!addLink($("sheet-url").value, $("sheet-note").value.trim())) { ev.preventDefault(); $("sheet-url").focus(); }
 });
 addEventListener("hashchange", render);
+addEventListener("keydown", (ev) => { // j / k: next / previous entry in the list as filtered
+  if ((ev.key !== "j" && ev.key !== "k") || ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.("input, textarea, dialog")) return;
+  const links = [...document.querySelectorAll('#log a[href^="#/e/"]')].map((a) => a.getAttribute("href"));
+  const at = links.indexOf(document.querySelector("#log [aria-current]")?.getAttribute("href"));
+  const next = links[at + (ev.key === "j" ? 1 : -1)] || links[at < 0 ? 0 : at];
+  if (next) location.hash = next;
+});
 matchMedia("(min-width: 1000px)").addEventListener("change", render);
 addEventListener("focus", load); // coming back from GitHub shows the new link
 
