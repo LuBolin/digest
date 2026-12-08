@@ -12,13 +12,11 @@ const SOURCES = [
 ];
 const label = (code) => (SOURCES.find((s) => s[0] === code) || [, code])[1];
 const detect = (url) => SOURCES.find((s) => s[2].test(url))[0];
-// The video's or page's own title (Chinese stays Chinese); the AI's title, in English, moves to x.en.
-// X posts have no real title, so they keep the AI's.
+// Always the video's, page's or post's own title (Chinese stays Chinese), not the AI's translation.
 function named(x) {
-  if (x && x.original_title && x.source !== "X" && x.en == null) [x.title, x.en] = [x.original_title, x.title];
+  if (x?.original_title) x.title = x.original_title;
   return x;
 }
-const foreign = (t) => /(?!\p{Script=Latin})\p{L}/u.test(t || "");
 const findUrl = (t) => ((t || "").match(/https?:\/\/[^\s<>"'，。）】]+/) || [""])[0].replace(/[.,;!?)]+$/, "") || null;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
@@ -343,7 +341,7 @@ async function renderEntry(n) {
   const by = e.ai ? `by ${e.ai === "claude" ? "Claude" : "Codex"}${e.model ? ` (${e.model})` : ""}` : "";
   const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`, by].filter(Boolean);
   let html = `<div class="entry-head">
-    <h1>${esc(e.title)}</h1>${foreign(e.title) && e.en && e.en !== e.title ? `<p class="title-en">${esc(e.en)}</p>` : ""}
+    <h1>${esc(e.title)}</h1>
     <div class="entry-meta"><span>${meta.map(esc).join(" · ")}</span>
       <a class="btn-ghost" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">Open original ${ICON.out}</a></div>
   </div>
