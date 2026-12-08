@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as d:  # settings file: comments, blanks, rel
 calls = []  # failed links: first failure retries once, second marks failed with a comment
 digest.set_label = lambda n, add=None, remove=None: calls.append(("label", add, remove))
 digest.gh = lambda path, *a: calls.append(("gh", path.rsplit("/", 1)[-1]))
+digest.sources.title_of = lambda url, cookies=None: ""  # no network in tests
 digest.build_entry = lambda *a: (_ for _ in ()).throw(RuntimeError("connection reset"))
 issue = {"number": 9, "title": "https://youtu.be/x", "body": "", "created_at": "2026-12-07T00:00:00Z", "labels": []}
 digest.process(issue)
@@ -94,6 +95,22 @@ with tempfile.TemporaryDirectory() as tmp:
     calls.clear()
     digest.process(dict(issue, title="look https://youtu.be/dQw4w9WgXcQ?t=5"))
     assert ("label", "duplicate", None) in calls and ("label", "processing", None) not in calls, calls
+
+    # Add from the page: the worker opens the issue, then names it after the video
+    assert digest.add_link({"url": "https://youtu.be/dQw4w9WgXcQ?t=9"}) == {"dup": 3}
+    for bad in ("javascript:alert(1)", "not a link", ""):
+        try:
+            digest.add_link({"url": bad})
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+    sent = []
+    digest.gh = lambda path, *a: sent.append((path, a)) or {"number": 12}
+    digest.sources.title_of = lambda url, cookies=None: "  A   video\ntitle "
+    assert digest.add_link({"url": "https://youtu.be/new1", "note": "why"}) == {"n": 12}
+    assert digest.WAKE.wait(5)
+    assert sent[0][1] == ("-f", "title=https://youtu.be/new1", "-f", "body=https://youtu.be/new1\n\nwhy"), sent
+    assert sent[1] == (f"repos/{digest.REPO}/issues/12", ("-X", "PATCH", "-f", "title=A video title")), sent
     digest.DOCS = real_docs
 
 import summarize  # noqa: E402

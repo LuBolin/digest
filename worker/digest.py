@@ -11,6 +11,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -236,6 +237,38 @@ def processed_as(key):
     return next((r["n"] for r in rows if r.get("key") == key), None)
 
 
+def retitle(n, url):
+    """Name the issue after the video or post; it keeps the link as its title if none can be read."""
+    title = " ".join(sources.title_of(url, COOKIES).split())[:200]
+    if title:
+        gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", f"title={title}")
+
+
+def retitle_then_wake(n, url):
+    try:
+        retitle(n, url)
+    except Exception as e:
+        log.info("#%s not renamed: %s", n, e)
+    WAKE.set()
+
+
+WAKE = threading.Event()  # set: check for issues now, not at the next poll
+
+
+def add_link(body):
+    """Add from the page: open the issue here, so the page needs no GitHub login."""
+    url, note = str(body.get("url", "")).strip(), str(body.get("note", "")).strip()
+    if not re.fullmatch(r"https?://\S{3,2000}", url) or len(note) > 5000:
+        raise ValueError("Not a link")
+    dup = processed_as(sources.canonical(url))
+    if dup:
+        return {"dup": dup}
+    issue = gh(f"repos/{REPO}/issues", "-f", f"title={url}", "-f", f"body={url}\n\n{note}".strip())
+    log.info("Added #%s from the page: %s", issue["number"], url)
+    threading.Thread(target=retitle_then_wake, args=(issue["number"], url), daemon=True).start()
+    return {"n": issue["number"]}
+
+
 def process(issue):
     try:
         set_status(state="processing", n=issue["number"], step="Starting")
@@ -263,6 +296,8 @@ def process_issue(issue):
             gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", "state_reason=not_planned")
             return
         set_label(n, add="processing")
+        if sources.find_url(issue["title"]):  # opened on GitHub with the link as its title
+            retitle_then_wake(n, url)
         shutil.rmtree(work, ignore_errors=True)
         entry = build_entry(url, note, work, n, issue["created_at"])
         entry["key"] = key
@@ -324,7 +359,7 @@ def main():
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
     threading.Thread(target=beat_forever, daemon=True).start()
-    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}), daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, add_link), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:
@@ -338,7 +373,8 @@ def main():
             log.error("Loop error: %s", e)
         if args.once:
             break
-        time.sleep(POLL_SECONDS)
+        WAKE.wait(POLL_SECONDS)
+        WAKE.clear()
 
 
 if __name__ == "__main__":

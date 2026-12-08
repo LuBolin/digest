@@ -99,6 +99,23 @@ class Item:
     transcript: list = field(default_factory=list)  # [(start_seconds, text)]
 
 
+def title_of(url, cookies_browser=None):
+    """The video or post title, for the issue; "" when it can't be read."""
+    try:
+        code = detect(url)
+        if code == "X":
+            tid = re.search(r"/status/(\d+)", url).group(1)
+            return (json.loads(get(f"https://api.fxtwitter.com/status/{tid}"))["tweet"].get("text") or "").split("\n")[0][:120]
+        if code != "WEB":
+            with yt_dlp.YoutubeDL(ytdlp_opts(Path("."), cookies_browser)) as ydl:
+                return (ydl.extract_info(url, download=False, process=False) or {}).get("title") or ""
+        html = get(url)
+        return meta(html, "og:title") or unescape((re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I) or [None, ""])[1]).strip()
+    except Exception as e:  # the link still works as the title
+        log.info("no title for %s: %s", url, e)
+        return ""
+
+
 def fetch(url, work: Path, cookies_browser=None) -> Item:
     work.mkdir(parents=True, exist_ok=True)
     code = detect(url)

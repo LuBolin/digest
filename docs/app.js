@@ -82,7 +82,7 @@ async function load() {
     const url = findUrl(i.title) || findUrl(i.body);
     if (rows.some((r) => r.n === i.number)) continue; // processed but not closed yet
     state.inbox.push({
-      n: i.number, url, added: i.created_at, issue: i.html_url, source: url ? detect(url) : "WEB",
+      n: i.number, url, title: findUrl(i.title) ? "" : i.title, added: i.created_at, issue: i.html_url, source: url ? detect(url) : "WEB",
       status: names.includes("failed") ? "failed" : names.includes("processing") ? "processing" : "pending",
     });
   }
@@ -305,8 +305,8 @@ function renderLog(current) {
     if (it.status) {
       const step = state.worker.state === "processing" && state.worker.n === it.n && state.worker.step;
       const word = { pending: "Pending", processing: step ? `${step}…` : "Processing…", failed: "Failed · open to retry" }[it.status];
-      const shown = it.url ? it.url.replace(/^https?:\/\/(www\.)?/, "") : `Issue #${it.n}`;
-      html += `<a class="row" href="${esc(it.issue)}" target="_blank" rel="noopener"><span class="row-title raw">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
+      const shown = it.title || (it.url ? it.url.replace(/^https?:\/\/(www\.)?/, "") : `Issue #${it.n}`);
+      html += `<a class="row" href="${esc(it.issue)}" target="_blank" rel="noopener"><span class="row-title${it.title ? "" : " raw"}">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
     } else {
       const kind = KIND[it.kind] ? `<b class="kind-${it.kind}">${KIND[it.kind]}</b> ` : "";
       html += `<a class="row${isArchived(it) ? " archived" : ""}" href="#/e/${it.n}" ${it.n === current ? 'aria-current="true"' : ""} draggable="${state.editable}"><span class="row-title">${esc(it.title)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span>${kind}${esc(it.verdict)}</span></span></a>`;
@@ -434,9 +434,26 @@ function addLink(url, note) {
   if (done) { toast(`Already in the digest: ${done.title}`); location.hash = `#/e/${done.n}`; return true; }
   const queued = state.inbox.find((i) => i.url && canonical(i.url) === key);
   if (queued) { toast(`Already waiting as issue #${queued.n}`); return true; }
+  if (state.editable) { addOnPC(url, note); return true; }
   const body = note ? `${url}\n\n${note}` : url;
   window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(url)}&body=${encodeURIComponent(body)}`, "_blank", "noopener");
   return true;
+}
+
+async function addOnPC(url, note) { // the worker opens the issue with its own GitHub login
+  try {
+    const r = await fetch(`${LOCAL}/api/lib/link`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, note }) });
+    const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    if (data.dup) { toast("Already in the digest"); location.hash = `#/e/${data.dup}`; return; }
+    toast(`Added as #${data.n}`);
+    state.inbox.unshift({ n: data.n, url, added: new Date().toISOString(), issue: `https://github.com/${REPO}/issues/${data.n}`, source: detect(url), status: "pending" });
+    render();
+    setTimeout(load, 8000); // GitHub's issue list lags a few seconds; the title arrives soon after
+  } catch (e) {
+    toast(`Not added: ${e instanceof TypeError ? "can't reach the worker on your PC" : e.message}`);
+    $("add-url").value ||= url;
+  }
 }
 
 function openSheet(url = "") {

@@ -4,8 +4,8 @@ Paste links to posts and videos (YouTube, Bilibili, X, Xiaohongshu, any web page
 downloads each one, has Qwen Omni watch the video (or Whisper transcribe it), looks at key frames, and writes a short entry: verdict, TL;DR,
 takeaways, tools, quotes. Entries show at https://lubolin.github.io/digest/.
 
-- **Inbox:** GitHub issues in this repo. Each open issue opened by the owner holds one link.
-- **Page:** `docs/` (GitHub Pages, deploy from `main` / `docs`). Add `?owner` to the URL once per device to show the Add button.
+- **Inbox:** GitHub issues in this repo. Each open issue opened by the owner holds one link. The worker renames each issue to the video or post title.
+- **Page:** `docs/` (GitHub Pages, deploy from `main` / `docs`). Click "Owner mode" once per device to show the Add button. On the PC, Add has the worker open the issue; on other devices it opens GitHub's new-issue form.
 - **Worker:** `worker/digest.py`. Runs on the PC at login, checks for open issues every minute (configurable), commits entries to `docs/`, closes the issue.
 
 ## Setup
