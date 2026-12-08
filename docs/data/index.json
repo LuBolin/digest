@@ -1,5 +1,20 @@
 [
  {
+  "n": 3,
+  "title": "PHP's biggest defender just rebuilt his life's work in Rust...",
+  "source": "YT",
+  "added": "2026-12-08T11:24:36Z",
+  "processed": "2026-12-08T11:34:06+00:00",
+  "duration": 380,
+  "verdict": "Useful overview of Rust’s tooling shift and trade-offs",
+  "kind": "watch",
+  "kinds": [
+   "insight",
+   "tip",
+   "trend"
+  ]
+ },
+ {
   "n": 1,
   "title": "Juice-1: a \"design taste\" model for generating UI",
   "source": "X",
@@ -13,6 +28,7 @@
    "tool",
    "trend"
   ],
-  "kind": "skip"
+  "kind": "skip",
+  "key": "X:2128907172826288167"
  }
 ]

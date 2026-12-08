@@ -1,0 +1,152 @@
+{
+ "n": 3,
+ "url": "https://www.youtube.com/watch?v=ICptdNWO4S0",
+ "source": "YT",
+ "author": "Fireship",
+ "duration": 380,
+ "thumb": "https://i.ytimg.com/vi_webp/ICptdNWO4S0/maxresdefault.webp",
+ "note": "",
+ "added": "2026-12-08T11:24:36Z",
+ "processed": "2026-12-08T11:34:06+00:00",
+ "title": "PHP's biggest defender just rebuilt his life's work in Rust...",
+ "verdict": {
+  "kind": "watch",
+  "text": "Useful overview of Rust’s tooling shift and trade-offs",
+  "watch_from": 0.0
+ },
+ "tldr": "Laravel Rust reportedly delivers much higher throughput than Laravel PHP, but with slower builds and no compatibility with existing Laravel packages. The broader argument is that AI-generated code makes Rust’s readability costs less important, though Rust remains a poor fit for every system.",
+ "diagram": {
+  "title": "Why Rust spreads",
+  "steps": [
+   "AI writes code",
+   "Performance matters",
+   "Rust prevents bugs",
+   "Trade-offs remain"
+  ]
+ },
+ "takeaways": [
+  {
+   "type": "insight",
+   "text": "Laravel Rust is a new Axum-based framework, not a faster PHP runtime or compatibility layer.",
+   "t": 67.0
+  },
+  {
+   "type": "trend",
+   "text": "Rust is replacing infrastructure components across Python, JavaScript, and web tooling ecosystems.",
+   "t": 192.0
+  },
+  {
+   "type": "insight",
+   "text": "The benchmark reported 1,774 requests per second for Rust versus 97 for PHP.",
+   "t": 107.0
+  },
+  {
+   "type": "insight",
+   "text": "At ordinary traffic levels, latency differences were small enough for users not to notice.",
+   "t": 131.0
+  },
+  {
+   "type": "tip",
+   "text": "Choose Rust for performance and memory safety, but account for slower builds and integration costs.",
+   "t": 276.0
+  },
+  {
+   "type": "insight",
+   "text": "Rust does not automatically prevent every vulnerability; only some classes of bugs benefit from its guarantees.",
+   "t": 291.0
+  }
+ ],
+ "quotes": [
+  {
+   "text": "brother, I've been doing PHP, let me cook.",
+   "t": 31.0
+  },
+  {
+   "text": "PHP is actually a great language to work with, and much easier to read and write compared to Rust.",
+   "t": 180.0
+  }
+ ],
+ "tools": [
+  {
+   "name": "Laravel Rust",
+   "what": "Rust-based Laravel-inspired framework",
+   "url": null,
+   "t": 5.0
+  },
+  {
+   "name": "Axum",
+   "what": "Rust web framework underneath Laravel Rust",
+   "url": null,
+   "t": 67.0
+  },
+  {
+   "name": "Laravel Go",
+   "what": "Go-based Laravel experiment",
+   "url": null,
+   "t": 36.0
+  },
+  {
+   "name": "UV",
+   "what": "Rust-based Python tooling",
+   "url": null,
+   "t": 192.0
+  },
+  {
+   "name": "Ruff",
+   "what": "Fast Rust-based Python linter",
+   "url": null,
+   "t": 192.0
+  },
+  {
+   "name": "Vite",
+   "what": "JavaScript build tool using Rust",
+   "url": null,
+   "t": 197.0
+  },
+  {
+   "name": "TurboPack",
+   "what": "Rust-based JavaScript build tool",
+   "url": null,
+   "t": 202.0
+  },
+  {
+   "name": "CodeRabbit Triage",
+   "what": "Prioritizes and automates pull-request work",
+   "url": "https://coderabbit.link/fireship-013",
+   "t": 330.0
+  }
+ ],
+ "tags": [
+  "rust",
+  "php",
+  "developer-tools",
+  "performance",
+  "ai-coding"
+ ],
+ "moments": [
+  {
+   "t": 101,
+   "caption": "Performance benchmark chart"
+  },
+  {
+   "t": 141,
+   "caption": "Rust versus PHP speeds"
+  },
+  {
+   "t": 160,
+   "caption": "CPU usage comparison"
+  },
+  {
+   "t": 192,
+   "caption": "Rust tooling ecosystem"
+  },
+  {
+   "t": 263,
+   "caption": "Discord garbage spikes"
+  },
+  {
+   "t": 330,
+   "caption": "CodeRabbit triage interface"
+  }
+ ]
+}
