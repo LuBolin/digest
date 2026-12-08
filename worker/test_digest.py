@@ -204,7 +204,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(Path(res["export"]).with_suffix(".json").read_text(encoding="utf-8"))[0]["title"] == "c"
     assert len(json.loads(Path(res["backup"]).read_text(encoding="utf-8"))["items"]) == 5
     assert store.get("WL")["choice"]["c"] == "keep"  # exported once, then treated as kept
-    store.removed("WL", "a")
+    store.removed("WL", ["a"])
+
+    class _IE:  # stands in for yt-dlp's signed YouTube call
+        is_authenticated = True
+        calls = []
+        def initialize(self): pass
+        def _call_api(self, ep, body, vid):
+            self.calls.append(body)
+            return {"status": "STATUS_SUCCEEDED" if body["actions"] else "STATUS_FAILED"}
+    class _Y:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def get_info_extractor(self, name): return _IE()
+    _ydl, sorter.ydl = sorter.ydl, lambda: _Y()
+    sorter.remove_videos("WL", ["x", "y", "z"])
+    assert len(_IE.calls) == 1 and [a["removedVideoId"] for a in _IE.calls[0]["actions"]] == ["x", "y", "z"]
+    try:
+        sorter.remove_videos("WL", [])
+        raise AssertionError("a failed removal passed")
+    except RuntimeError:
+        pass
+    _rv, sorter.remove_videos = sorter.remove_videos, lambda pid, ids: (_ for _ in ()).throw(RuntimeError("no")) if "bad" in ids else None
+    assert sorter.remove_batch("WL", ["x", "y"]) == (["x", "y"], [])
+    assert sorter.remove_batch("WL", ["x", "bad", "y"]) == (["x", "y"], ["bad"])  # one bad video doesn't block the batch
+    sorter.remove_videos, sorter.ydl = _rv, _ydl
     vids = vids[1:] + [{"id": "f", "title": "f", "channel": "c", "duration": 1}]  # YouTube now has b-f
     looked.clear()
     s = store.load("WL")

@@ -43,6 +43,7 @@ BROWSERS = [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
 FIREFOX_DIRS = [os.path.expandvars(r"%APPDATA%\Mozilla\Firefox\Profiles"),
                 os.path.expandvars(r"%LOCALAPPDATA%\Packages\Mozilla.Firefox_n80bbvh6b1yt2\LocalCache\Roaming\Mozilla\Firefox\Profiles")]
 DIR = Path.home() / ".digest" / "sorter"  # set by Store
+REMOVE_BATCH = 50  # videos per removal request; the page sends batches this size
 login = {"state": "idle", "message": ""}
 log = logging.getLogger("digest.sorter")
 
@@ -105,8 +106,9 @@ def original_titles(ids, known):
     return {**{i: known[i] for i in ids if i in known}, **{i: t for i, t in found.items() if t}}
 
 
-def remove_video(pid, video_id):
-    """Remove one video, the way YouTube's own page does it (internal API, signed with your cookies)."""
+def remove_videos(pid, video_ids):
+    """Remove videos in one request, the way YouTube's own page does it (internal API, signed with your cookies).
+    One request takes many actions, so a big clean-up is a few calls instead of one per video."""
     with ydl() as y:
         ie = y.get_info_extractor("YoutubeTab")
         ie.initialize()
@@ -114,9 +116,29 @@ def remove_video(pid, video_id):
             raise RuntimeError(f"Removing {LOGIN_HINT}.")
         # shortcut: yt-dlp's private _call_api signs the request; if a yt-dlp update breaks it, sign it here
         res = ie._call_api("browse/edit_playlist", {"playlistId": pid, "actions": [
-            {"action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId": video_id}]}, video_id)
+            {"action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId": v} for v in video_ids]}, pid)
     if res.get("status") != "STATUS_SUCCEEDED":
-        raise RuntimeError(f"YouTube didn't remove {video_id}: {json.dumps(res)[:300]}")
+        raise RuntimeError(f"YouTube didn't remove {len(video_ids)} videos: {json.dumps(res)[:300]}")
+
+
+def remove_batch(pid, video_ids):
+    """(removed, failed). One request for the batch; if YouTube refuses it, one per video, so a video that is
+    already gone or broken doesn't hold back the rest."""
+    try:
+        remove_videos(pid, video_ids)
+        return video_ids, []
+    except RuntimeError as e:
+        if LOGIN_HINT in str(e):
+            raise
+        log.info("YouTube refused a batch of %d (%s); removing one at a time", len(video_ids), e)
+    removed, failed = [], []
+    for v in video_ids:
+        try:
+            remove_videos(pid, [v])
+            removed.append(v)
+        except RuntimeError:
+            failed.append(v)
+    return removed, failed
 
 
 def logged_in():
@@ -341,10 +363,12 @@ class Store:
                 "backup": str(backup), "export": str(export) if export else None,
                 "items": exported}
 
-    def removed(self, pid, video_id):
+    def removed(self, pid, video_ids):
         s = self.get(pid)
-        s["items"] = [i for i in s["items"] if i["id"] != video_id]
-        s["choice"].pop(video_id, None)
+        gone = set(video_ids)
+        s["items"] = [i for i in s["items"] if i["id"] not in gone]
+        for v in gone:
+            s["choice"].pop(v, None)
         return self.put(s)
 
 
@@ -456,10 +480,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/apply":
                 return self.send(200, self.store.apply(body["id"], bool(body.get("removeExported"))))
             if path == "/api/remove":
-                remove_video(list_id(body["id"]), body["video"])
-                self.store.removed(body["id"], body["video"])
-                log.info("Sorter removed %s from %s", body["video"], body["id"])
-                return self.send(200, {"ok": True})
+                videos = [str(v) for v in body["videos"]][:REMOVE_BATCH]
+                removed, failed = remove_batch(list_id(body["id"]), videos)
+                self.store.removed(body["id"], removed)  # failed ones stay marked Remove for the next Apply
+                log.info("Sorter removed %d from %s%s", len(removed), body["id"], f", {len(failed)} failed: {failed}" if failed else "")
+                return self.send(200, {"removed": removed, "failed": failed})
             self.send(404, {"error": "not found"})
         except (ValueError, RuntimeError, KeyError) as e:
             self.send(400, {"error": str(e)})

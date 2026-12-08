@@ -265,15 +265,18 @@ $("apply").addEventListener("click", async () => {
     await saving;
     const res = await api("/api/apply", { id: cur.id, removeExported: $("remove-exported").checked });
     if (res.export) saved = `Exported ${res.items.length}: ${download(res.items, "txt")} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export.replace(/[^\\/]+$/, ""))}</code>)</span>`;
-    let done = 0;
-    for (const video of res.remove) {
-      status.textContent = `Removing ${done + 1} of ${res.remove.length}…`;
-      await api("/api/remove", { id: cur.id, video });
-      done++;
-      await new Promise((r) => setTimeout(r, 600)); // human pace
+    let done = 0, failed = 0;
+    const BATCH = 50; // REMOVE_BATCH in sorter.py: one YouTube request each
+    for (let i = 0; i < res.remove.length; i += BATCH) {
+      const videos = res.remove.slice(i, i + BATCH);
+      status.textContent = `Removing ${i + 1}–${i + videos.length} of ${res.remove.length}…`;
+      const r = await api("/api/remove", { id: cur.id, videos });
+      done += r.removed.length;
+      failed += r.failed.length;
+      if (i + BATCH < res.remove.length) await new Promise((r) => setTimeout(r, 1000)); // a pause between requests
     }
     cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`);
-    status.innerHTML = [done && `Removed ${done}.`, saved, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
+    status.innerHTML = [done && `Removed ${done}.`, failed && `<span class="c-remove">${failed} couldn't be removed; they stay marked Remove, so Apply tries again.</span>`, saved, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
   } catch (e) {
     showError(e.message);
     status.innerHTML = `Stopped. Sorting is saved; press the button again to retry. ${saved}`;
