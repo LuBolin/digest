@@ -1,5 +1,22 @@
 [
  {
+  "n": 4,
+  "title": "Silicon Valley AI workers: even million-dollar earners fear replacement",
+  "source": "YT",
+  "added": "2026-12-08T12:21:22Z",
+  "processed": "2026-12-08T12:28:08+00:00",
+  "duration": 606,
+  "key": "YT:heVZwxifRgs",
+  "verdict": "Useful career insights, but several claims are speculative.",
+  "kind": "skim",
+  "kinds": [
+   "insight",
+   "tip",
+   "trend"
+  ],
+  "original_title": "随机采访硅谷AI从业者：年薪千万的人，也害怕被替代？"
+ },
+ {
   "n": 3,
   "title": "PHP's biggest defender just rebuilt his life's work in Rust...",
   "source": "YT",

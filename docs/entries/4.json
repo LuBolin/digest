@@ -1,0 +1,143 @@
+{
+ "n": 4,
+ "url": "https://youtu.be/heVZwxifRgs?si=xtH_vzI0ZETvNFqV",
+ "source": "YT",
+ "author": "Kelly Peng",
+ "duration": 606,
+ "thumb": "https://i.ytimg.com/vi_webp/heVZwxifRgs/maxresdefault.webp",
+ "note": "",
+ "added": "2026-12-08T12:21:22Z",
+ "processed": "2026-12-08T12:28:08+00:00",
+ "title": "Silicon Valley AI workers: even million-dollar earners fear replacement",
+ "verdict": {
+  "kind": "skim",
+  "text": "Useful career insights, but several claims are speculative.",
+  "watch_from": 212.0
+ },
+ "tldr": "A Beijing University-trained AI practitioner discusses extreme compensation, automation risks, and why human interaction remains valuable. He argues that AI fluency, understanding model limits, and offline networking matter more than any fixed subject of study.",
+ "diagram": {
+  "title": "Staying ahead in AI",
+  "steps": [
+   "Learn model limitations",
+   "Use AI effectively",
+   "Find unknown concepts",
+   "Build human connections"
+  ]
+ },
+ "takeaways": [
+  {
+   "type": "trend",
+   "text": "AI compensation is becoming sharply polarized, with elite researchers receiving exceptionally large offers.",
+   "t": null
+  },
+  {
+   "type": "insight",
+   "text": "The interviewee expects top researchers’ work to be automated, even when they currently earn millions.",
+   "t": 212.0
+  },
+  {
+   "type": "insight",
+   "text": "Human-facing work may resist automation longer because companies still value trusted relationships and service.",
+   "t": 212.0
+  },
+  {
+   "type": "tip",
+   "text": "Learn AI’s underlying limits so you can choose suitable models and avoid poorly framed questions.",
+   "t": 501.0
+  },
+  {
+   "type": "tip",
+   "text": "Offline events expose unknown concepts and vocabulary that AI cannot reliably introduce on its own.",
+   "t": 463.0
+  },
+  {
+   "type": "insight",
+   "text": "AI capability is not uniform; model choice should depend on the task.",
+   "t": 583.0
+  },
+  {
+   "type": "trend",
+   "text": "The speaker worries that AI growth may be inflated by companies distilling competitors’ models.",
+   "t": 246.0
+  }
+ ],
+ "quotes": [
+  {
+   "text": "学什么都会被抛下呀。",
+   "t": 212.0
+  },
+  {
+   "text": "你不知道你不知道。",
+   "t": 463.0
+  }
+ ],
+ "tools": [
+  {
+   "name": "Claude",
+   "what": "AI model for enterprise use",
+   "url": null,
+   "t": null
+  },
+  {
+   "name": "Codex",
+   "what": "AI assistant for research and coding",
+   "url": null,
+   "t": 427.0
+  },
+  {
+   "name": "ChatGPT",
+   "what": "AI assistant for broad questions",
+   "url": null,
+   "t": 427.0
+  },
+  {
+   "name": "NVIDIA GPUs",
+   "what": "Hardware for AI model training",
+   "url": null,
+   "t": 212.0
+  },
+  {
+   "name": "DeepSeek",
+   "what": "Chinese AI model company",
+   "url": null,
+   "t": 212.0
+  }
+ ],
+ "tags": [
+  "ai careers",
+  "ai trends",
+  "model limitations",
+  "prompting",
+  "networking"
+ ],
+ "original_title": "随机采访硅谷AI从业者：年薪千万的人，也害怕被替代？",
+ "moments": [
+  {
+   "t": 36,
+   "caption": "现场采访主题"
+  },
+  {
+   "t": 117,
+   "caption": "库里收入对比"
+  },
+  {
+   "t": 246,
+   "caption": "Anthropic营收图"
+  },
+  {
+   "t": 294,
+   "caption": "Claude蒸馏证据"
+  },
+  {
+   "t": 320,
+   "caption": "面包拆解比喻"
+  },
+  {
+   "t": 410,
+   "caption": "峰会现场背景"
+  }
+ ],
+ "key": "YT:heVZwxifRgs",
+ "ai": "codex",
+ "model": ""
+}
