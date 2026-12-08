@@ -190,8 +190,11 @@ except ValueError:
 with tempfile.TemporaryDirectory() as tmp:
     vids = [{"id": v, "title": v, "channel": "c", "duration": 60} for v in "abcde"]
     sorter.fetch_playlist = lambda pid: {"id": pid, "title": "T", "items": [dict(v) for v in vids]}
+    looked = []
+    sorter.oembed_title = lambda vid: looked.append(vid) or ({"a": "原标题", "b": "原b"}.get(vid))  # c-e: private or offline
     store = sorter.Store(tmp)
-    store.load("WL")
+    assert store.load("WL")["items"][0]["title"] == "原标题" and store.get("WL")["items"][2]["title"] == "c"
+    assert sorted(looked) == list("abcde")
     store.save("WL", {"a": "remove", "b": "keep", "c": "export", "zz": "remove", "d": "bogus"}, ["e", "zz"])
     s = store.get("WL")
     assert s["choice"] == {"a": "remove", "b": "keep", "c": "export"} and s["later"] == ["e"]  # unknown ids and choices dropped
@@ -203,7 +206,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert store.get("WL")["choice"]["c"] == "keep"  # exported once, then treated as kept
     store.removed("WL", "a")
     vids = vids[1:] + [{"id": "f", "title": "f", "channel": "c", "duration": 1}]  # YouTube now has b-f
+    looked.clear()
     s = store.load("WL")
+    assert "b" not in looked and sorted(looked) == list("cdef")  # b's saved title reused; c-e failed before, f is new
+    assert s["items"][0]["title"] == "原b"
     assert [i["id"] for i in s["items"]] == list("bcdef") and s["choice"] == {"b": "keep", "c": "keep"} and s["later"] == ["e"]
     (sorter.DIR / "login.json").write_text('{"source": "firefox"}')
     assert store.lists() == [{"id": "WL", "title": "T", "count": 5, "left": 3}] and sorter.login_source() == "firefox"

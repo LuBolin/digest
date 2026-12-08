@@ -151,6 +151,20 @@ document.querySelector(".choices").addEventListener("click", (ev) => {
 });
 $("undo").addEventListener("click", undo);
 $("to-review").addEventListener("click", review);
+$("sync").addEventListener("click", async (ev) => { // keeps your choices; picks up videos added or removed on YouTube
+  const btn = ev.currentTarget;
+  btn.disabled = true;
+  btn.textContent = "Syncing…";
+  showError("");
+  try {
+    open(await api("/api/load", { url: cur.id }));
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Sync";
+  }
+});
 $("drop-gone").addEventListener("click", () => {
   const items = queue().filter(gone);
   history.push({ prev: Object.fromEntries(items.map((i) => [i.id, undefined])), later: [...cur.later], pin: null }); // one Undo puts them all back

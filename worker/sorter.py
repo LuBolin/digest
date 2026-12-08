@@ -17,6 +17,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -82,6 +84,25 @@ def fetch_playlist(pid):
     items = [{"id": e["id"], "title": e.get("title") or e["id"], "channel": e.get("channel") or e.get("uploader") or "",
               "duration": e.get("duration")} for e in info.get("entries") or [] if e and e.get("id")]
     return {"id": pid, "title": "Watch later" if pid == "WL" else info.get("title") or pid, "items": items}
+
+
+def oembed_title(vid):
+    """The uploader's own title. Playlist listings show YouTube's translation for English viewers when the uploader added one."""
+    from sources import SSL
+    url = f"https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v={vid}"
+    try:
+        with urllib.request.urlopen(url, context=SSL, timeout=8) as r:
+            return json.load(r).get("title") or None
+    except (OSError, ValueError):  # private, deleted, or the network: keep the listing's title
+        return None
+
+
+def original_titles(ids, known):
+    """id -> original title; looks up only ids not in known, 16 at a time."""
+    missing = [i for i in ids if i not in known]
+    with ThreadPoolExecutor(16) as pool:
+        found = dict(zip(missing, pool.map(oembed_title, missing)))
+    return {**{i: known[i] for i in ids if i in known}, **{i: t for i, t in found.items() if t}}
 
 
 def remove_video(pid, video_id):
@@ -271,6 +292,9 @@ class Store:
         ids = {i["id"] for i in fresh["items"]}
         fresh["choice"] = {k: v for k, v in old["choice"].items() if k in ids}  # kept videos stay sorted
         fresh["later"] = [k for k in old["later"] if k in ids]
+        fresh["titles"] = original_titles([i["id"] for i in fresh["items"]], old.get("titles", {}))  # saved: later loads look up new videos only
+        for i in fresh["items"]:
+            i["title"] = fresh["titles"].get(i["id"], i["title"])
         fresh["loaded"] = datetime.now().isoformat(timespec="seconds")
         return self.put(fresh)
 
