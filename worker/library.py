@@ -141,13 +141,13 @@ def start(key, fn, *args):
 
 
 def brief(e, full):
-    """One entry as the AI sees it: title, verdict and TL;DR, plus takeaways and tools when full."""
+    """One entry as the AI sees it: title, verdict and TL;DR, plus takeaways and mentions when full."""
     lines = [f"#{e['n']}: {e['title']}", f"Verdict: {e['verdict']['text']}", f"TL;DR: {e['tldr']}"]
     if e.get("tags"):
         lines.append("Tags: " + ", ".join(e["tags"]))
     if full:
         lines += [f"- {t['type']}: {t['text']}" for t in e["takeaways"]]
-        lines += [f"- tool: {t['name']}: {t['what']}" for t in e["tools"]]
+        lines += [f"- {m.get('kind', 'tool')}: {m['name']}: {m['what']}" for m in e.get("mentions", e.get("tools", []))]  # tools: entries before Dec 2026
     return "\n".join(lines)
 
 
@@ -165,8 +165,8 @@ def digest_group(gid):
         for p in section["points"]:
             p["entries"] = [n for n in p["entries"] if n in members]
             p["text"] = re.sub(r"\s*\(#\d+(?:,\s*#?\d+)*\)", "", p["text"])  # the page shows the sources as links
-    for t in out["tools"]:
-        t["entries"] = [n for n in t["entries"] if n in members]
+    for m in out["mentions"]:
+        m["entries"] = [n for n in m["entries"] if n in members]
     GROUPS.mkdir(parents=True, exist_ok=True)
     (GROUPS / f"{gid}.json").write_text(json.dumps({"id": gid, "name": g["name"], "entries": members, "at": now(), **out},
                                                    ensure_ascii=False, indent=1), encoding="utf-8")

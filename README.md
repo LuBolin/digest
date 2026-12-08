@@ -37,6 +37,7 @@ DIGEST_REPO=LuBolin/digest
 DIGEST_AI=codex         # codex (ChatGPT) or claude
 DIGEST_MODEL=           # codex: the Codex CLI's default; claude: claude-opus-5-5
 DIGEST_LANG=            # English
+DIGEST_READER=          # who the entries are for, e.g. "a board game designer"; empty: games, board games, research, ideas
 CODEX_BIN=              # codex on PATH
 CLAUDE_BIN=             # claude.exe on PATH, else the copy bundled with the desktop app
 COOKIES_FILE=           # Netscape cookies.txt for Bilibili / Xiaohongshu logins

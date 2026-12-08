@@ -302,13 +302,13 @@ with tempfile.TemporaryDirectory() as tmp:
     def fake_digest(name, text, model, lang="English"):
         seen["text"] = text
         return _s.GroupDigest(overview="o", sections=[_s.GroupSection(title="s", points=[_s.GroupPoint(text="p", entries=[1, 2, 3])])],
-                              tools=[_s.GroupTool(name="UE", what="engine", entries=[3, 9])])
+                              mentions=[_s.GroupMention(name="UE", kind="tool", what="engine", entries=[3, 9])])
 
     _s.group_digest = fake_digest
     library.digest_group(1)
     d = library.group_digest(1)
     assert "#1: T1" in seen["text"] and "tip 3" in seen["text"] and "#2" not in seen["text"]
-    assert d["entries"] == [1, 3] and d["sections"][0]["points"][0]["entries"] == [1, 3] and d["tools"][0]["entries"] == [3]
+    assert d["entries"] == [1, 3] and d["sections"][0]["points"][0]["entries"] == [1, 3] and d["mentions"][0]["entries"] == [3]
     assert library.read()["groups"][0]["digested"] == [1, 3]
 
     _s.suggest_group = lambda text, groups, skip, model: _s.GroupSuggestion(name="Art", why="w", entries=[1, 2, 3])
