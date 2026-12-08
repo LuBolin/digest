@@ -434,10 +434,22 @@ function addLink(url, note) {
   if (done) { toast(`Already in the digest: ${done.title}`); location.hash = `#/e/${done.n}`; return true; }
   const queued = state.inbox.find((i) => i.url && canonical(i.url) === key);
   if (queued) { toast(`Already waiting as issue #${queued.n}`); return true; }
+  if (token()) { addWithToken(url, note); return true; }
   if (state.editable) { addOnPC(url, note); return true; }
   const body = note ? `${url}\n\n${note}` : url;
   window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(url)}&body=${encodeURIComponent(body)}`, "_blank", "noopener");
   return true;
+}
+
+function added(n, url, title = "") {
+  toast(`Added as #${n}`);
+  state.inbox.unshift({ n, url, title, added: new Date().toISOString(), issue: `https://github.com/${REPO}/issues/${n}`, source: detect(url), status: "pending" });
+  render();
+  setTimeout(load, 8000); // GitHub's issue list lags a few seconds
+}
+function notAdded(url, why) {
+  toast(`Not added: ${why}`);
+  $("add-url").value ||= url;
 }
 
 async function addOnPC(url, note) { // the worker opens the issue with its own GitHub login
@@ -446,19 +458,84 @@ async function addOnPC(url, note) { // the worker opens the issue with its own G
     const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
     if (data.dup) { toast("Already in the digest"); location.hash = `#/e/${data.dup}`; return; }
-    toast(`Added as #${data.n}`);
-    state.inbox.unshift({ n: data.n, url, added: new Date().toISOString(), issue: `https://github.com/${REPO}/issues/${data.n}`, source: detect(url), status: "pending" });
-    render();
-    setTimeout(load, 8000); // GitHub's issue list lags a few seconds; the title arrives soon after
+    added(data.n, url);
   } catch (e) {
-    toast(`Not added: ${e instanceof TypeError ? "can't reach the worker on your PC" : e.message}`);
-    $("add-url").value ||= url;
+    notAdded(url, e instanceof TypeError ? "can't reach the worker on your PC" : e.message);
   }
 }
+
+// A GitHub token saved on this device lets Add open the issue itself, PC on or off.
+const token = () => localStorage.getItem("digestToken") || "";
+document.body.classList.toggle("has-token", !!token());
+
+async function quickTitle(url) { // the sites that let a page read them; the worker names the rest
+  const opt = { signal: AbortSignal.timeout(4000) };
+  try {
+    const src = detect(url);
+    if (src === "YT" || src === "SHORTS") return (await (await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, opt)).json()).title || "";
+    const id = src === "X" && url.match(/\/status\/(\d+)/)?.[1];
+    if (id) return ((await (await fetch(`https://api.fxtwitter.com/status/${id}`, opt)).json()).tweet?.text || "").split("\n")[0].slice(0, 120);
+  } catch {}
+  return "";
+}
+
+async function addWithToken(url, note) {
+  try {
+    const title = (await quickTitle(url)).replace(/\s+/g, " ").trim().slice(0, 200);
+    const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token()}`, Accept: "application/vnd.github+json" },
+      body: JSON.stringify({ title: title || url, body: note ? `${url}\n\n${note}` : url }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if ([401, 403, 404].includes(r.status)) throw new Error("GitHub refused the token. Set it up again.");
+    if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+    added(data.number, url, title);
+  } catch (e) {
+    notAdded(url, e instanceof TypeError ? "can't reach GitHub" : e.message);
+  }
+}
+
+function openToken() {
+  const q = new URLSearchParams({ name: "Digest Add", description: "Lets the Digest page open issues from this device.", target_name: OWNER, expires_in: "366", issues: "write" });
+  $("token-new").href = `https://github.com/settings/personal-access-tokens/new?${q}`;
+  $("token-value").value = "";
+  $("token-msg").textContent = token() ? "A token is saved on this device." : "";
+  $("token-forget").hidden = !token();
+  $("token").showModal();
+}
+document.addEventListener("click", (ev) => { if (ev.target.closest("[data-token]")) openToken(); });
+$("token-cancel").addEventListener("click", () => $("token").close());
+$("token-forget").addEventListener("click", () => {
+  localStorage.removeItem("digestToken");
+  document.body.classList.remove("has-token");
+  $("token").close();
+  toast("Token removed from this device");
+});
+$("token-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const t = $("token-value").value.trim();
+  if (!t) return $("token-value").focus();
+  $("token-msg").textContent = "Checking…";
+  try { // must be the owner's: the worker only takes issues the owner opened
+    const r = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${t}` } });
+    const me = await r.json();
+    if (!r.ok) throw new Error("GitHub refused this token.");
+    if (me.login.toLowerCase() !== OWNER.toLowerCase()) throw new Error(`This token belongs to ${me.login}, not ${OWNER}.`);
+  } catch (e) {
+    $("token-msg").textContent = e instanceof TypeError ? "Can't reach GitHub." : e.message;
+    return;
+  }
+  localStorage.setItem("digestToken", t);
+  document.body.classList.add("has-token");
+  $("token").close();
+  toast("Token saved. Add now opens issues directly.");
+});
 
 function openSheet(url = "") {
   $("sheet-url").value = url;
   $("sheet-note").value = "";
+  $("sheet-how").textContent = token() || state.editable ? "Adds it now." : "Confirm on GitHub.";
   showDetected();
   $("sheet").showModal();
 }

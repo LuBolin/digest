@@ -24,6 +24,7 @@
   <a class="sort-link owner-only" href="http://localhost:8790/" title="Sort a playlist. Runs on your PC.">Sort</a>
   <span id="worker" class="worker" role="status"></span>
   <a class="owner-link" href="?owner" title="Show Add, Sort and group editing on this device">Owner mode</a>
+  <button class="token-link" type="button" data-token title="Let Add open GitHub issues from this device">Set up token</button>
 </header>
 
 <div class="layout">
@@ -49,7 +50,7 @@
     <p id="sheet-detected" class="detected"></p>
     <textarea id="sheet-note" rows="2" placeholder="Note (optional)" aria-label="Note (optional)"></textarea>
     <button class="btn btn-wide">Add</button>
-    <p class="hint">Confirm on GitHub. Runs when your PC is on.</p>
+    <p class="hint"><span id="sheet-how">Confirm on GitHub.</span> Runs when your PC is on. <button type="button" class="link-btn" data-token>Token</button></p>
   </form>
 </dialog>
 
@@ -65,6 +66,25 @@
     <div class="suggest-actions">
       <button type="button" class="btn-ghost" id="suggest-again">Another</button>
       <button class="btn">Create group</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="token" aria-labelledby="token-title">
+  <form id="token-form" method="dialog">
+    <div class="sheet-head">
+      <h2 id="token-title" class="display">GitHub token</h2>
+      <button type="button" class="link-btn" id="token-cancel">Cancel</button>
+    </div>
+    <ol class="steps">
+      <li><a id="token-new" target="_blank" rel="noopener">Create a token</a>. Under Repository access, pick <b>Only select repositories → digest</b>. Issues: Read and write is already set.</li>
+      <li>Paste it here. It stays in this browser only.</li>
+    </ol>
+    <input id="token-value" class="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token">
+    <p id="token-msg" class="hint" role="status"></p>
+    <div class="suggest-actions">
+      <button type="button" class="btn-ghost" id="token-forget">Remove</button>
+      <button class="btn">Save</button>
     </div>
   </form>
 </dialog>

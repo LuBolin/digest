@@ -5,7 +5,7 @@ downloads each one, has Qwen Omni watch the video (or Whisper transcribe it), lo
 takeaways, tools, quotes. Entries show at https://lubolin.github.io/digest/.
 
 - **Inbox:** GitHub issues in this repo. Each open issue opened by the owner holds one link. The worker renames each issue to the video or post title.
-- **Page:** `docs/` (GitHub Pages, deploy from `main` / `docs`). Click "Owner mode" once per device to show the Add button. On the PC, Add has the worker open the issue; on other devices it opens GitHub's new-issue form.
+- **Page:** `docs/` (GitHub Pages, deploy from `main` / `docs`). Click "Owner mode" once per device to show the Add button. Add opens the issue directly if the device has a token ("Set up token": a fine-grained token for this repo with Issues read and write, saved in that browser only). Without one, the worker opens it on the PC, and other devices get GitHub's new-issue form.
 - **Worker:** `worker/digest.py`. Runs on the PC at login, checks for open issues every minute (configurable), commits entries to `docs/`, closes the issue.
 
 ## Setup
