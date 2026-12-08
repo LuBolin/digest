@@ -212,9 +212,11 @@ $("apply").addEventListener("click", async () => {
   const status = $("apply-status");
   $("apply").disabled = true;
   showError("");
+  let saved = ""; // the export stays offered even if a removal fails
   try {
     await saving;
     const res = await api("/api/apply", { id: cur.id, removeExported: $("remove-exported").checked });
+    if (res.export) saved = `Exported ${res.items.length}: ${download(res.items, "txt")} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export.replace(/[^\\/]+$/, ""))}</code>)</span>`;
     let done = 0;
     for (const video of res.remove) {
       status.textContent = `Removing ${done + 1} of ${res.remove.length}…`;
@@ -223,15 +225,20 @@ $("apply").addEventListener("click", async () => {
       await new Promise((r) => setTimeout(r, 600)); // human pace
     }
     cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`);
-    status.innerHTML = [done && `Removed ${done}.`, res.export && `Links saved to <code>${esc(res.export)}</code> <button id="copy" class="link-btn" type="button">Copy links</button>`, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
-    $("copy")?.addEventListener("click", () => navigator.clipboard.writeText(res.links.join("\n")).then(() => ($("copy").textContent = "Copied")));
+    status.innerHTML = [done && `Removed ${done}.`, saved, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
   } catch (e) {
     showError(e.message);
-    status.textContent = "Stopped. Sorting is saved; press the button again to retry.";
+    status.innerHTML = `Stopped. Sorting is saved; press the button again to retry. ${saved}`;
     cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`).catch(() => cur);
   }
   review();
 });
+
+function download(items, ext) {
+  const text = ext === "json" ? JSON.stringify(items, null, 1) : items.map((i) => i.url).join("\n") + "\n";
+  const href = URL.createObjectURL(new Blob([text], { type: ext === "json" ? "application/json" : "text/plain" }));
+  return `<a class="link-btn" href="${href}" download="${esc(cur.title)} export.${ext}">Download .${ext}</a>`;
+}
 
 // --- YouTube login ---
 // Firefox: log in to YouTube in a popup of this browser; the server reads Firefox's own cookies.

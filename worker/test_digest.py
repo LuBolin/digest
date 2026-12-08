@@ -110,8 +110,9 @@ with tempfile.TemporaryDirectory() as tmp:
     s = store.get("WL")
     assert s["choice"] == {"a": "remove", "b": "keep", "c": "export"} and s["later"] == ["e"]  # unknown ids and choices dropped
     res = store.apply("WL", remove_exported=False)
-    assert res["remove"] == ["a"] and res["links"] == ["https://www.youtube.com/watch?v=c"]
+    assert res["remove"] == ["a"] and [i["url"] for i in res["items"]] == ["https://www.youtube.com/watch?v=c"]
     assert Path(res["export"]).read_text() == "https://www.youtube.com/watch?v=c\n"
+    assert json.loads(Path(res["export"]).with_suffix(".json").read_text(encoding="utf-8"))[0]["title"] == "c"
     assert len(json.loads(Path(res["backup"]).read_text(encoding="utf-8"))["items"]) == 5
     assert store.get("WL")["choice"]["c"] == "keep"  # exported once, then treated as kept
     store.removed("WL", "a")

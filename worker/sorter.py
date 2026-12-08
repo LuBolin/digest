@@ -288,18 +288,19 @@ class Store:
         (self.dir / "backups").mkdir(exist_ok=True)
         backup = self.dir / "backups" / f"{s['id']}_{stamp}.json"
         backup.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
-        exported = [i for i in s["items"] if s["choice"].get(i["id"]) == "export"]
+        exported = [{**i, "url": f"https://www.youtube.com/watch?v={i['id']}"} for i in s["items"] if s["choice"].get(i["id"]) == "export"]
         export = None
         if exported:
             (self.dir / "exports").mkdir(exist_ok=True)
             export = self.dir / "exports" / f"{s['id']}_{stamp}.txt"
-            export.write_text("".join(f"https://www.youtube.com/watch?v={i['id']}\n" for i in exported), encoding="utf-8")
+            export.write_text("".join(f"{i['url']}\n" for i in exported), encoding="utf-8")
+            export.with_suffix(".json").write_text(json.dumps(exported, ensure_ascii=False, indent=1), encoding="utf-8")
         for i in exported:  # exported once: never again
             s["choice"][i["id"]] = "remove" if remove_exported else "keep"
         self.put(s)
         return {"remove": [i["id"] for i in s["items"] if s["choice"].get(i["id"]) == "remove"],
                 "backup": str(backup), "export": str(export) if export else None,
-                "links": [f"https://www.youtube.com/watch?v={i['id']}" for i in exported]}
+                "items": exported}
 
     def removed(self, pid, video_id):
         s = self.get(pid)
