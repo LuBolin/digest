@@ -116,38 +116,64 @@ def open_issues():
     return [i for i in items if "pull_request" not in i and not labels(i) & {"failed", "status"}]
 
 
+STATUS = {"state": "idle"}  # what the worker is doing, for the page: heartbeat issue and the local server
+BEAT = threading.Event()  # set: send the heartbeat now, not at the next minute
+
+
+def set_status(**status):
+    STATUS.clear()
+    STATUS.update(status, since=now())
+    BEAT.set()
+
+
+def step(text):
+    STATUS["step"] = text
+    BEAT.set()
+    log.info("#%s: %s", STATUS.get("n"), text)
+
+
 def heartbeat():
-    """The page reads this issue to show whether the PC worker is online."""
+    """The page reads this issue to show whether the PC worker is online, and what it's doing."""
+    body = json.dumps({"at": now(), **STATUS}, ensure_ascii=False)
     found = gh(f"repos/{REPO}/issues?state=open&labels=status&creator={OWNER}")
     if found:
-        gh(f"repos/{REPO}/issues/{found[0]['number']}", "-X", "PATCH", "-f", f"body={now()}")
+        gh(f"repos/{REPO}/issues/{found[0]['number']}", "-X", "PATCH", "-f", f"body={body}")
     else:
-        gh(f"repos/{REPO}/issues", "-f", "title=Worker status", "-f", f"body={now()}", "-f", "labels[]=status")
+        gh(f"repos/{REPO}/issues", "-f", "title=Worker status", "-f", f"body={body}", "-f", "labels[]=status")
 
 
 def beat_forever():
-    """Heartbeat every minute, also while a long video is processing, so the page can trust it alone."""
+    """Heartbeat every minute, and at once when the status changes, so the page can trust it alone."""
     while True:
+        BEAT.clear()
         try:
             heartbeat()
         except Exception as e:  # offline: the page shows "PC offline" until one gets through
             log.warning("Heartbeat failed: %s", e)
-        time.sleep(60)
+        BEAT.wait(60)
+        time.sleep(2)  # steps that follow each other closely share one update
 
 
 def build_entry(url, note, work, n, added):
     import summarize  # imported late so --help works without an API key
 
+    step("Downloading")
     item = sources.fetch(url, work, COOKIES)
     frames = []
     moments = []
     if item.video:
-        item.transcript = qwen.watch(item.video, work / "qwen") or sources.transcribe(item.video, WHISPER)
+        step("Watching the video" if os.environ.get("DASHSCOPE_API_KEY") else "Transcribing")
+        item.transcript = qwen.watch(item.video, work / "qwen")
+        if not item.transcript:
+            step("Transcribing")
+            item.transcript = sources.transcribe(item.video, WHISPER)
+        step("Picking frames")
         if item.transcript:
             moments = [{"t": int(m.t), "caption": m.caption} for m in summarize.pick_moments(item, MODEL)]
         elif item.duration:  # no speech: look at evenly spaced frames
             moments = [{"t": int(item.duration * k / 7), "caption": ""} for k in range(1, 7)]
         frames = sources.grab_frames(item.video, [m["t"] for m in moments], work / "frames")
+    step("Writing the entry")
     s = summarize.summarize(item, note, frames, MODEL, LANG)
     got = {t for t, _ in frames}
     return {
@@ -184,7 +210,7 @@ def write_index(entry):
     """docs/data/index.json: one short row per entry, newest first."""
     path = DOCS / "data" / "index.json"
     rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
-    row = {k: entry[k] for k in ("n", "title", "source", "added", "processed", "duration")}
+    row = {k: entry[k] for k in ("n", "title", "source", "added", "processed", "duration", "key")}
     row["verdict"] = entry["verdict"]["text"]
     row["kind"] = entry["verdict"].get("kind")  # skip / skim / watch, shown in the list
     row["kinds"] = sorted({t["type"] for t in entry["takeaways"]})
@@ -203,7 +229,22 @@ def comment_body(e):
     return "\n".join(lines)
 
 
+def processed_as(key):
+    """Number of the entry that already holds this video or post, or None."""
+    path = DOCS / "data" / "index.json"
+    rows = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+    return next((r["n"] for r in rows if r.get("key") == key), None)
+
+
 def process(issue):
+    try:
+        set_status(state="processing", n=issue["number"], step="Starting")
+        process_issue(issue)
+    finally:
+        set_status(state="idle")
+
+
+def process_issue(issue):
     n = issue["number"]
     body = issue.get("body") or ""
     url = sources.find_url(issue["title"]) or sources.find_url(body)
@@ -213,9 +254,19 @@ def process(issue):
             raise RuntimeError("No link found in the issue")
         note = body.replace(url, "").strip()
         log.info("#%s: %s", n, url)
+        key = sources.canonical(sources.resolve(url))
+        dup = processed_as(key)
+        if dup not in (None, n):
+            log.info("#%s is already in the digest as #%s", n, dup)
+            gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body=Already in the digest as #{dup}: {SITE}#/e/{dup}")
+            set_label(n, add="duplicate")
+            gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", "state_reason=not_planned")
+            return
         set_label(n, add="processing")
         shutil.rmtree(work, ignore_errors=True)
         entry = build_entry(url, note, work, n, issue["created_at"])
+        entry["key"] = key
+        step("Publishing")
         publish(entry, work)
         gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body={comment_body(entry)}")
         gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", "state_reason=completed")
@@ -269,11 +320,11 @@ def main():
         log.info("Another worker is already running.")
         return
 
-    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d")):
+    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
     threading.Thread(target=beat_forever, daemon=True).start()
-    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent,), daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:

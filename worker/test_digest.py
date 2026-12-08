@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as d:
     digest.DOCS = Path(d)
 
     def entry(n, added, title):
-        return {"n": n, "title": title, "source": "YT", "added": added, "processed": added, "duration": 60,
+        return {"n": n, "title": title, "source": "YT", "added": added, "processed": added, "duration": 60, "key": f"YT:{n}",
                 "verdict": {"text": "ok"}, "takeaways": [{"type": "tip"}, {"type": "insight"}, {"type": "tip"}]}
 
     digest.write_index(entry(1, "2026-12-01T00:00:00+00:00", "old"))
@@ -64,6 +64,37 @@ assert ("label", "retried", None) in calls and ("label", "failed", None) not in 
 calls.clear()
 digest.process(dict(issue, labels=[{"name": "retried"}]))
 assert ("label", "failed", None) in calls and ("gh", "comments") in calls, calls
+assert digest.STATUS["state"] == "idle"
+
+# Same video or post, other link forms: one key
+from sources import canonical  # noqa: E402
+
+same = [
+    ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s", "https://youtu.be/dQw4w9WgXcQ?si=abc&t=10", "https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ",
+     "https://youtube.com/shorts/dQw4w9WgXcQ?feature=share", "https://www.youtube.com/live/dQw4w9WgXcQ?si=x", "https://www.youtube.com/embed/dQw4w9WgXcQ"],
+    ["https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333.1007&vd_source=ab", "https://m.bilibili.com/video/BV1GJ411x7h7?t=30", "https://bilibili.com/video/BV1GJ411x7h7?p=1"],
+    ["https://x.com/skirano/status/2128907172826288167?s=20", "https://twitter.com/someone_else/status/2128907172826288167/photo/1", "https://fxtwitter.com/a/status/2128907172826288167"],
+    ["https://www.xiaohongshu.com/explore/66aa0000000000000000abcd?xsec_token=x&xsec_source=pc_share", "https://www.xiaohongshu.com/discovery/item/66aa0000000000000000abcd?app_platform=ios"],
+    ["https://example.com/post/?utm_source=x&id=3#top", "http://www.example.com/post?id=3&fbclid=abc"],
+]
+for links in same:
+    keys = {canonical(u) for u in links}
+    assert len(keys) == 1, (links, keys)
+different = ["https://www.bilibili.com/video/BV1GJ411x7h7?p=2", "https://www.bilibili.com/video/BV1GJ411x7h7", "https://example.com/post?id=4",
+             "https://example.com/post?id=3", "https://example.com/other"]
+assert len({canonical(u) for u in different}) == len(different)
+assert canonical(same[0][0]) == "YT:dQw4w9WgXcQ" and canonical(same[2][0]) == "X:2128907172826288167"
+
+# A link already processed: closed as a duplicate, nothing rebuilt
+with tempfile.TemporaryDirectory() as tmp:
+    real_docs = digest.DOCS
+    digest.DOCS = Path(tmp)
+    (digest.DOCS / "data").mkdir()
+    (digest.DOCS / "data" / "index.json").write_text(json.dumps([{"n": 3, "key": "YT:dQw4w9WgXcQ"}]), encoding="utf-8")
+    calls.clear()
+    digest.process(dict(issue, title="look https://youtu.be/dQw4w9WgXcQ?t=5"))
+    assert ("label", "duplicate", None) in calls and ("label", "processing", None) not in calls, calls
+    digest.DOCS = real_docs
 
 import summarize  # noqa: E402
 

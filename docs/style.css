@@ -46,6 +46,9 @@ body.is-owner .owner-only { display: flex !important; }
 .worker.on::before { background: var(--primary); }
 .worker.off { color: var(--accent); }
 .worker.off::before { background: var(--accent); }
+.owner-link { display: flex; align-items: center; min-height: 40px; padding: 0 12px 0 0; font-size: 13px; color: var(--muted); text-decoration: none; }
+.owner-link:hover { color: var(--label); }
+body.is-owner .owner-link { display: none; }
 
 /* Three columns on wide screens */
 .layout { width: min(100% - 2rem, 80rem); margin: 0 auto 40px; display: grid; grid-template-columns: 170px minmax(280px, 360px) minmax(0, 1fr); gap: 16px; align-items: start; }

@@ -5,6 +5,7 @@ import os
 import re
 import ssl
 import subprocess
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from html import unescape
@@ -38,6 +39,50 @@ def find_url(text):
 
 def detect(url):
     return next(code for code, _, pat in SOURCES if re.search(pat, url, re.I))
+
+
+WEB_TRACKING = re.compile(r"^(utm_\w+|fbclid|gclid|igshid|mc_cid|mc_eid|ref|ref_src|si)$", re.I)
+
+
+def canonical(url):
+    """One key per video or post, whatever form the link takes: time stamps, share and tracking bits, mobile hosts.
+    Same rules in docs/app.js (canonical). Resolve short links (b23.tv, xhslink.com) first."""
+    u = urllib.parse.urlsplit(url.strip())
+    host = (u.hostname or "").removeprefix("www.").removeprefix("m.")
+    q = urllib.parse.parse_qs(u.query)
+    if host == "youtu.be" or host.endswith("youtube.com"):
+        m = re.match(r"/(?:shorts|live|embed|v)/([\w-]{11})", u.path)
+        vid = u.path.strip("/").split("/")[0] if host == "youtu.be" else m[1] if m else q.get("v", [""])[0]
+        if re.fullmatch(r"[\w-]{11}", vid):
+            return f"YT:{vid}"
+    if host.endswith("bilibili.com"):
+        m = re.search(r"/video/(BV\w{10}|av\d+)", u.path, re.I)
+        if m:
+            part = q.get("p", ["1"])[0]
+            return f"BILI:{m[1]}" + (f":p{part}" if part not in ("", "1") else "")
+    if host in ("x.com", "twitter.com", "mobile.twitter.com", "fxtwitter.com", "vxtwitter.com", "fixupx.com"):
+        m = re.search(r"/status(?:es)?/(\d+)", u.path)
+        if m:
+            return f"X:{m[1]}"
+    if host.endswith("xiaohongshu.com"):
+        m = re.search(r"/(?:explore|discovery/item|item)/([0-9a-f]{24})", u.path)
+        if m:
+            return f"XHS:{m[1]}"
+    keep = [(k, v) for k in sorted(q) for v in q[k] if not WEB_TRACKING.match(k)]
+    return f"WEB:{host}{u.path.rstrip('/') or '/'}" + ("?" + urllib.parse.urlencode(keep) if keep else "")
+
+
+def resolve(url):
+    """Follow a short link to where it points, so its key matches the full link's."""
+    if not re.search(r"//(b23\.tv|xhslink\.com)/", url):
+        return url
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=20, context=SSL) as r:
+            return r.geturl()
+    except OSError as e:
+        log.warning("Couldn't follow %s: %s", url, e)
+        return url
 
 
 @dataclass

@@ -47,12 +47,16 @@ const ICON = {
 };
 const $ = (id) => document.getElementById(id);
 const LOCAL = "http://localhost:8790"; // the worker on your PC: groups, archive and the AI jobs go through it
-const state = { rows: [], inbox: [], beat: null, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {} };
+const state = { rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {} };
 
 // Owner mode: open the page once with ?owner on each of your devices.
 const params = new URLSearchParams(location.search);
 if (location.origin === LOCAL) localStorage.setItem("digestOwner", "1"); // served by the worker on your PC
-if (params.has("owner")) localStorage.setItem("digestOwner", params.get("owner") === "0" ? "" : "1");
+if (params.has("owner")) {
+  localStorage.setItem("digestOwner", params.get("owner") === "0" ? "" : "1");
+  params.delete("owner");
+  history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : "") + location.hash); // remembered: keep the address clean
+}
 const shared = params.get("url") || findUrl(params.get("text")) || findUrl(params.get("title"));
 if (shared) localStorage.setItem("digestOwner", "1"); // only you share into it
 document.body.classList.toggle("is-owner", !!localStorage.getItem("digestOwner"));
@@ -69,7 +73,12 @@ async function load() {
   for (const i of issues) {
     const names = i.labels.map((l) => l.name);
     if (i.pull_request) continue;
-    if (names.includes("status")) { state.beat = i.body; continue; }
+    if (names.includes("status")) { // {"at", "state", "n", "step", "since"}; older workers wrote only the time
+      let beat;
+      try { beat = JSON.parse(i.body); } catch { beat = { at: i.body }; }
+      if (!state.worker.at || beat.at > state.worker.at) state.worker = beat; // live status from this PC may be newer
+      continue;
+    }
     const url = findUrl(i.title) || findUrl(i.body);
     if (rows.some((r) => r.n === i.number)) continue; // processed but not closed yet
     state.inbox.push({
@@ -175,16 +184,68 @@ function openSuggest(res) {
   $("suggest").showModal();
 }
 
-const online = () => !!state.beat && (Date.now() - new Date(state.beat)) / 6e4 < 5; // the worker beats every minute
+// What the worker is doing: its heartbeat issue (every minute and at each step), or live from the worker on this PC.
+const online = () => !!state.worker.at && (Date.now() - new Date(state.worker.at)) / 6e4 < 5;
+const ago = (iso) => {
+  const m = Math.floor((Date.now() - new Date(iso)) / 6e4);
+  return m < 1 ? "under a minute" : m < 60 ? `${m} min` : m < 2880 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`;
+};
 
 function workerStatus() {
-  const el = $("worker");
+  const el = $("worker"), w = state.worker;
   const waiting = state.inbox.filter((i) => i.status === "pending").length;
-  const busy = state.inbox.some((i) => i.status === "processing");
   const on = online();
+  const job = Object.entries(state.jobs).find(([, j]) => j.state === "running")?.[0];
+  let text;
+  if (on && w.state === "processing") text = `#${w.n}: ${w.step || "Processing"} · ${ago(w.since)}`;
+  else if (on && state.inbox.some((i) => i.status === "processing")) text = "Processing…"; // a worker from before status reports
+  else if (on && job) text = job === "suggest" ? "Suggesting a group…" : "Writing a group digest…";
+  else if (on) text = "PC online · idle";
+  else text = w.at ? `PC offline · seen ${ago(w.at)} ago` : "PC not set up yet";
   el.className = "worker " + (on ? "on" : "off");
-  const wait = waiting ? ` · ${waiting} waiting` : "";
-  el.textContent = busy ? `Processing…${wait}` : on ? `PC online${wait}` : state.beat ? `PC offline${wait}` : "PC not set up yet";
+  el.textContent = text + (waiting ? ` · ${waiting} waiting` : "");
+  el.title = on && w.state === "processing" ? `Processing issue #${w.n} since ${hhmm(w.since)}` : "";
+}
+
+// Live status on this PC: changes show within seconds, and a finished entry appears without a reload.
+setInterval(async () => {
+  if (!state.editable || document.hidden) return;
+  try {
+    const w = await (await fetch(`${LOCAL}/api/lib/status`)).json();
+    const changed = [w.state, w.n, w.step].join() !== [state.worker.state, state.worker.n, state.worker.step].join();
+    state.worker = w;
+    if (!changed) workerStatus();
+    else if (w.state === "idle") load();
+    else render();
+  } catch {}
+}, 5000);
+
+// Same rules as canonical() in worker/sources.py: one key per video or post, so a link added twice is caught.
+// The worker decides (it also follows short links); this only warns early.
+const WEB_TRACKING = /^(utm_\w+|fbclid|gclid|igshid|mc_cid|mc_eid|ref|ref_src|si)$/i;
+function canonical(url) {
+  let u;
+  try { u = new URL(url.trim()); } catch { return url.trim(); }
+  const host = u.hostname.replace(/^www\./, "").replace(/^m\./, ""), q = u.searchParams, path = u.pathname;
+  if (host === "youtu.be" || host.endsWith("youtube.com")) {
+    const m = path.match(/^\/(?:shorts|live|embed|v)\/([\w-]{11})/);
+    const vid = host === "youtu.be" ? path.replace(/^\/+/, "").split("/")[0] : m ? m[1] : q.get("v") || "";
+    if (/^[\w-]{11}$/.test(vid)) return `YT:${vid}`;
+  }
+  if (host.endsWith("bilibili.com")) {
+    const m = path.match(/\/video\/(BV\w{10}|av\d+)/i);
+    if (m) { const p = q.get("p") || "1"; return `BILI:${m[1]}` + (p !== "1" ? `:p${p}` : ""); }
+  }
+  if (["x.com", "twitter.com", "mobile.twitter.com", "fxtwitter.com", "vxtwitter.com", "fixupx.com"].includes(host)) {
+    const m = path.match(/\/status(?:es)?\/(\d+)/);
+    if (m) return `X:${m[1]}`;
+  }
+  if (host.endsWith("xiaohongshu.com")) {
+    const m = path.match(/\/(?:explore|discovery\/item|item)\/([0-9a-f]{24})/);
+    if (m) return `XHS:${m[1]}`;
+  }
+  const keep = [...new Set(q.keys())].sort().filter((k) => !WEB_TRACKING.test(k)).flatMap((k) => q.getAll(k).filter(Boolean).map((v) => [k, v]));
+  return `WEB:${host}${path.replace(/\/+$/, "") || "/"}` + (keep.length ? "?" + new URLSearchParams(keep) : "");
 }
 
 function renderFilters() {
@@ -242,7 +303,8 @@ function renderLog(current) {
     const d = dayLabel(it.added);
     if (d !== day) html += `<p class="eyebrow">${esc((day = d))}</p>`;
     if (it.status) {
-      const word = { pending: "Pending", processing: "Processing…", failed: "Failed · open to retry" }[it.status];
+      const step = state.worker.state === "processing" && state.worker.n === it.n && state.worker.step;
+      const word = { pending: "Pending", processing: step ? `${step}…` : "Processing…", failed: "Failed · open to retry" }[it.status];
       const shown = it.url ? it.url.replace(/^https?:\/\/(www\.)?/, "") : `Issue #${it.n}`;
       html += `<a class="row" href="${esc(it.issue)}" target="_blank" rel="noopener"><span class="row-title raw">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
     } else {
@@ -367,6 +429,11 @@ function render() {
 function addLink(url, note) {
   url = findUrl(url) || url.trim();
   if (!/^https?:\/\//i.test(url)) return false;
+  const key = canonical(url);
+  const done = state.rows.find((r) => r.key === key);
+  if (done) { toast(`Already in the digest: ${done.title}`); location.hash = `#/e/${done.n}`; return true; }
+  const queued = state.inbox.find((i) => i.url && canonical(i.url) === key);
+  if (queued) { toast(`Already waiting as issue #${queued.n}`); return true; }
   const body = note ? `${url}\n\n${note}` : url;
   window.open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent(url)}&body=${encodeURIComponent(body)}`, "_blank", "noopener");
   return true;

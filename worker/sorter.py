@@ -375,6 +375,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/lib":
                 return self.send(200, library.state())
+            if url.path == "/api/lib/status":
+                return self.send(200, self.status())
             if url.path == "/api/lib/group":
                 d = library.group_digest(int(parse_qs(url.query).get("id", ["0"])[0]))
                 return self.send(200, d) if d else self.send(404, {"error": "No digest yet."})
@@ -421,8 +423,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {"error": f"{type(e).__name__}: {e}"})
 
 
-def serve(folder):
+def serve(folder, status=lambda: {}):
+    """status: what the worker is doing, shown on the Digest page (the worker passes its own)."""
     Handler.store = Store(folder)
+    Handler.status = staticmethod(status)
     try:
         server = HTTPServer(  # one request at a time: no two writes to a file at once
             ("127.0.0.1", PORT), Handler)
