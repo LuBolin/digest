@@ -322,4 +322,14 @@ with tempfile.TemporaryDirectory() as tmp:
     library.post("delete", {"id": 1})
     assert library.read()["groups"] == [] and library.group_digest(1) is None
 
+import subprocess  # noqa: E402
+import sources  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:  # frames wait for the shot to finish: red 3 s, then blue 3 s
+    v = Path(tmp) / "cut.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=160x90:d=3:r=10",
+                    "-f", "lavfi", "-i", "color=blue:s=160x90:d=3:r=10", "-filter_complex", "concat=n=2", str(v)], check=True)
+    assert abs(sources.settle(v, 0.5) - 2.5) < 0.3, sources.settle(v, 0.5)  # just before the cut
+    assert sources.settle(v, 3.5) == 3.5  # no cut ahead: unchanged
+
 print("all tests passed")

@@ -277,14 +277,29 @@ def transcribe(video: Path, model_name="large-v3-turbo"):
     return []
 
 
+CUT_RE = re.compile(r"pts_time:([\d.]+)")
+
+
+def settle(video: Path, t, look=10):
+    """When to grab the picture for a moment at t: just before the next scene cut within `look` seconds, else t.
+    Slides and charts often build up after they appear (a title first, the chart seconds later); the end of the shot shows them whole."""
+    run = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-ss", str(t), "-t", str(look), "-i", str(video),
+         "-vf", "scale=160:-2,select='gt(scene,0.3)',showinfo", "-an", "-f", "null", "-"],
+        capture_output=True, text=True, errors="replace", check=False,
+    )
+    cuts = [float(c) for c in CUT_RE.findall(run.stderr) if float(c) > 1]  # the first decoded frame can count as a cut
+    return t + cuts[0] - 0.5 if cuts else t
+
+
 def grab_frames(video: Path, times, out: Path):
-    """One 640px JPEG per time; returns [(t, path)] for the frames that came out."""
+    """One 640px JPEG per time, taken once the shot has settled; returns [(t, path)] for the frames that came out."""
     out.mkdir(parents=True, exist_ok=True)
     frames = []
     for t in times:
         path = out / f"{int(t)}.jpg"
         subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-ss", str(t), "-i", str(video), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", str(path)],
+            ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{settle(video, t):.2f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", str(path)],
             check=False,
         )
         if path.exists():
