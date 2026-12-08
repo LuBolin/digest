@@ -6,6 +6,8 @@ let cur = null;        // the playlist: {id, title, items, choice, later}
 let history = [];      // for Undo
 let pinned = null;     // the video Undo brought back, shown before the queue
 let saving = Promise.resolve();
+let unsaved = false;   // a save failed: retry until one gets through, and warn before leaving
+let retry = 0;
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -130,10 +132,28 @@ async function showMeta(vid) {
   if (m.posted) $("posted").textContent = ` · ${new Date(m.posted).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}`;
 }
 
+let toastTimer = 0;
+function toast(msg, bad, ms) {
+  Object.assign($("toast"), { textContent: msg, hidden: false });
+  $("toast").classList.toggle("bad", !!bad);
+  clearTimeout(toastTimer);
+  if (ms) toastTimer = setTimeout(() => ($("toast").hidden = true), ms);
+}
+
+// Every save sends the whole sort, so the first one that gets through after a failure saves everything.
 function save() {
   const body = { id: cur.id, choice: cur.choice, later: cur.later };
-  saving = saving.then(() => api("/api/save", body)).catch((e) => showError(`Not saved: ${e.message}`));
+  saving = saving.then(() => api("/api/save", body)).then(() => {
+    if (unsaved) toast("Saved.", false, 2500);
+    unsaved = false;
+  }).catch((e) => {
+    unsaved = true;
+    toast(`Not saved: ${e.message} Retrying…`, true);
+    clearTimeout(retry);
+    retry = setTimeout(save, 5000);
+  });
 }
+addEventListener("beforeunload", (e) => { if (unsaved) e.preventDefault(); });
 
 function decide(choice) {
   const item = current();

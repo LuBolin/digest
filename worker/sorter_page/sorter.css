@@ -60,3 +60,5 @@ code { font-size: 13px; word-break: break-all; }
 }
 .byline { display: flex; align-items: center; gap: 8px; }
 .avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--bg); }
+.toast { padding: 10px 18px; pointer-events: none; }  /* sits over the choice buttons: clicks go through */
+.toast.bad { border-color: var(--danger); color: var(--danger); }
