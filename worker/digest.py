@@ -163,13 +163,16 @@ def build_entry(url, note, work, n, added):
     item = sources.fetch(url, work, COOKIES)
     frames = []
     moments = []
+    watched = ""  # what turned the video into text, shown on the page next to the writing AI
     if item.video:
         step("Watching the video" if os.environ.get("DASHSCOPE_API_KEY") else "Transcribing")
         saved = STATE / "qwen" / f"{hashlib.sha1(sources.canonical(url).encode()).hexdigest()[:20]}.json"  # one per video
         item.transcript = qwen.watch(item.video, work / "qwen", saved)
+        watched = qwen.MODEL if item.transcript else ""
         if not item.transcript:
             step("Transcribing")
             item.transcript = sources.transcribe(item.video, WHISPER)
+            watched = f"whisper-{WHISPER}" if item.transcript else ""
         step("Picking frames")
         if item.transcript:
             moments = [{"t": int(m.t), "caption": m.caption} for m in summarize.pick_moments(item, MODEL)]
@@ -190,7 +193,8 @@ def build_entry(url, note, work, n, added):
         "added": added,
         "processed": now(),
         **s.model_dump(),
-        "original_title": item.title,  # the AI's title is in DIGEST_LANG; the page shows this one
+        "original_title": item.title,
+        "watched": watched,  # the AI's title is in DIGEST_LANG; the page shows this one
         "moments": [m for m in moments if m["t"] in got],
     }
 

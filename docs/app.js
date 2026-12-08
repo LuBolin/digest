@@ -338,7 +338,9 @@ async function renderEntry(n) {
   if (!e) { box.innerHTML = `<p class="empty">Couldn't load this entry.</p>`; return; }
   const ts = (t) => (t == null ? "" : `<a class="ts" href="${esc(safeUrl(atTime(e.url, e.source, t)))}" target="_blank" rel="noopener">${mmss(t)}</a>`);
   const v = e.verdict;
-  const by = e.ai ? `by ${e.ai === "claude" ? "Claude" : "Codex"}${e.model ? ` (${e.model})` : ""}` : "";
+  const writer = e.ai ? `${e.ai === "claude" ? "Claude" : "Codex"}${e.model ? ` (${e.model})` : ""}` : "";
+  const watcher = e.watched?.startsWith("whisper") ? "Whisper" : e.watched || ""; // what heard/watched the video
+  const by = watcher || writer ? `by ${[watcher, writer].filter(Boolean).join(" + ")}` : "";
   const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`, by].filter(Boolean);
   let html = `<div class="entry-head">
     <h1>${esc(e.title)}</h1>
@@ -362,8 +364,8 @@ async function renderEntry(n) {
   }
   for (const q of e.quotes) html += `<blockquote>“${esc(q.text)}” ${ts(q.t)}</blockquote>`;
   if (e.tools.length) {
-    html += `<div class="tools"><span class="eyebrow">Tools</span>${e.tools
-      .map((t) => (t.url ? `<a class="tag" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener" title="${esc(t.what)}">${esc(t.name)}</a>` : `<span class="tag" title="${esc(t.what)}">${esc(t.name)}</span>`)).join("")}</div>`;
+    html += `<div class="section"><p class="eyebrow">Tools mentioned</p><ul class="tool-list">${e.tools
+      .map((t) => `<li>${t.url ? `<a class="tool-name" href="${esc(safeUrl(t.url))}" target="_blank" rel="noopener">${esc(t.name)}</a>` : `<span class="tool-name">${esc(t.name)}</span>`}<span>${esc(t.what)}</span>${ts(t.t)}</li>`).join("")}</ul></div>`;
   }
   if (e.note) html += `<p class="note">Your note: ${esc(e.note)}</p>`;
   box.innerHTML = html;
@@ -448,7 +450,7 @@ async function renderGroup(id) {
     for (const s of d.sections) {
       html += `<div class="section"><p class="eyebrow">${esc(s.title)}</p><ul class="points">${s.points.map((p) => `<li>${esc(p.text)} ${ref(p.entries)}</li>`).join("")}</ul></div>`;
     }
-    if (d.tools.length) html += `<div class="tools"><span class="eyebrow">Tools</span>${d.tools.map((t) => `<span class="tag" title="${esc(t.what)}">${esc(t.name)}</span>`).join("")}</div>`;
+    if (d.tools.length) html += `<div class="section"><p class="eyebrow">Tools mentioned</p><ul class="tool-list">${d.tools.map((t) => `<li><span class="tool-name">${esc(t.name)}</span><span>${esc(t.what)}</span>${ref(t.entries)}</li>`).join("")}</ul></div>`;
     html += `<div class="section"><p class="eyebrow">Sources</p><ol class="sources">${d.entries.map((n) => `<li><a href="#/e/${n}">${esc(rowOf(n)?.title || "#" + n)}</a></li>`).join("")}</ol></div>`;
   } else if (!running) {
     html += `<p class="empty">${rows.length ? "No digest yet." : state.editable ? "Empty. Drag entries from the list onto this group's name, or add them from an entry." : "Empty."}</p>`;

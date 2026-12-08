@@ -139,5 +139,6 @@
  ],
  "key": "YT:heVZwxifRgs",
  "ai": "codex",
- "model": ""
+ "model": "",
+ "watched": "qwen3.8-omni-flash"
 }

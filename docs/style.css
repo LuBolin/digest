@@ -124,7 +124,10 @@ body.selecting .log { padding-bottom: 72px; }
 .moments img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid var(--border); border-radius: .65rem; background: var(--frame); }
 blockquote { margin: 0; padding-left: 14px; border-left: 2px solid var(--primary); color: var(--muted); font-style: italic; }
 blockquote .ts { font-style: normal; margin-left: 6px; }
-.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tool-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.tool-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; color: var(--muted); font-size: 15px; }
+.tool-list .tool-name { color: var(--text); font-weight: 700; text-decoration: none; }
+.tool-list a.tool-name:hover { text-decoration: underline; }
 .note { margin: 0; font-size: 14px; color: var(--muted); }
 
 /* Groups and archive */
