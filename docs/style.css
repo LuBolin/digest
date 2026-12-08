@@ -74,6 +74,7 @@ body.is-owner:not(.has-token) .token-link { display: flex; }
 .row:hover { background: rgba(92, 151, 131, .08); }
 .row[aria-current="true"] { background: rgba(92, 151, 131, .14); border-radius: .75rem; border-top-color: transparent; }
 .row-title { min-width: 0; overflow-wrap: anywhere; }
+.title-en { margin: -4px 0 0; font-size: 15px; color: var(--muted); }
 .row-title.raw { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row time { font-size: 13px; color: var(--muted); }
 .row-meta { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); min-width: 0; }

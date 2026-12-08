@@ -188,6 +188,7 @@ def build_entry(url, note, work, n, added):
         "added": added,
         "processed": now(),
         **s.model_dump(),
+        "original_title": item.title,  # the AI's title is in DIGEST_LANG; the page shows this one
         "moments": [m for m in moments if m["t"] in got],
     }
 
@@ -215,6 +216,8 @@ def write_index(entry):
     row["verdict"] = entry["verdict"]["text"]
     row["kind"] = entry["verdict"].get("kind")  # skip / skim / watch, shown in the list
     row["kinds"] = sorted({t["type"] for t in entry["takeaways"]})
+    if entry.get("original_title"):
+        row["original_title"] = entry["original_title"]
     rows = [r for r in rows if r["n"] != entry["n"]] + [row]
     rows.sort(key=lambda r: r["added"], reverse=True)
     path.parent.mkdir(parents=True, exist_ok=True)

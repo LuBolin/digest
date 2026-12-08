@@ -37,10 +37,11 @@ with tempfile.TemporaryDirectory() as d:
 
     digest.write_index(entry(1, "2026-12-01T00:00:00+00:00", "old"))
     digest.write_index(entry(2, "2026-12-05T00:00:00+00:00", "new"))
-    digest.write_index(entry(1, "2026-12-01T00:00:00+00:00", "old, redone"))  # reprocessing replaces the row
+    digest.write_index(dict(entry(1, "2026-12-01T00:00:00+00:00", "old, redone"), original_title="原来的标题"))  # reprocessing replaces the row
     rows = json.loads((Path(d) / "data" / "index.json").read_text(encoding="utf-8"))
     assert [r["n"] for r in rows] == [2, 1], rows
     assert rows[1]["title"] == "old, redone" and rows[1]["kinds"] == ["insight", "tip"], rows
+    assert rows[1]["original_title"] == "原来的标题" and "original_title" not in rows[0], rows
 
 with tempfile.TemporaryDirectory() as d:  # settings file: comments, blanks, reload, removal
     import os

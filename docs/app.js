@@ -12,6 +12,13 @@ const SOURCES = [
 ];
 const label = (code) => (SOURCES.find((s) => s[0] === code) || [, code])[1];
 const detect = (url) => SOURCES.find((s) => s[2].test(url))[0];
+// The video's or page's own title (Chinese stays Chinese); the AI's title, in English, moves to x.en.
+// X posts have no real title, so they keep the AI's.
+function named(x) {
+  if (x && x.original_title && x.source !== "X" && x.en == null) [x.title, x.en] = [x.original_title, x.title];
+  return x;
+}
+const foreign = (t) => /(?!\p{Script=Latin})\p{L}/u.test(t || "");
 const findUrl = (t) => ((t || "").match(/https?:\/\/[^\s<>"'，。）】]+/) || [""])[0].replace(/[.,;!?)]+$/, "") || null;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
@@ -69,7 +76,7 @@ async function load() {
       .then((r) => (r.ok ? r.json() : [])).catch(() => []),
   ]).then(([, ...rest]) => rest);
   for (const r of rows) if (state.cache[r.n] && state.cache[r.n].processed !== r.processed) delete state.cache[r.n]; // reprocessed
-  state.rows = rows;
+  state.rows = rows.map(named);
   state.inbox = [];
   state.redo = new Map(); // entries whose issue is open again: Reprocess
   for (const i of issues) {
@@ -329,14 +336,14 @@ async function renderEntry(n) {
   const box = $("entry");
   if (n == null) { box.innerHTML = `<p class="empty">${state.rows.length ? "Pick an entry." : "Entries show up here once your PC processes a link."}</p>`; return; }
   // no-cache: a reprocessed entry shows at once instead of after the 10-minute Pages cache
-  const e = state.cache[n] || (state.cache[n] = await fetch(`entries/${n}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const e = state.cache[n] || (state.cache[n] = await fetch(`entries/${n}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then(named).catch(() => null));
   if (!e) { box.innerHTML = `<p class="empty">Couldn't load this entry.</p>`; return; }
   const ts = (t) => (t == null ? "" : `<a class="ts" href="${esc(safeUrl(atTime(e.url, e.source, t)))}" target="_blank" rel="noopener">${mmss(t)}</a>`);
   const v = e.verdict;
   const by = e.ai ? `by ${e.ai === "claude" ? "Claude" : "Codex"}${e.model ? ` (${e.model})` : ""}` : "";
   const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`, by].filter(Boolean);
   let html = `<div class="entry-head">
-    <h1>${esc(e.title)}</h1>
+    <h1>${esc(e.title)}</h1>${foreign(e.title) && e.en && e.en !== e.title ? `<p class="title-en">${esc(e.en)}</p>` : ""}
     <div class="entry-meta"><span>${meta.map(esc).join(" · ")}</span>
       <a class="btn-ghost" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">Open original ${ICON.out}</a></div>
   </div>
