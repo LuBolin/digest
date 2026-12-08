@@ -30,8 +30,8 @@ All settings live in one `.env` file outside the repo, named by the `DIGEST_ENV`
 its default; empty values use the default. The running worker reloads the file when it's saved.
 
 ```
-DASHSCOPE_API_KEY=      # Qwen Omni watches videos (~$0.08/hour of video); empty: local Whisper
-QWEN_BASE_URL=          # your Model Studio region's compatible-mode URL
+DASHSCOPE_API_KEY=      # Qwen Omni watches videos (~$0.17/hour of video, intl price); empty: local Whisper
+QWEN_BASE_URL=          # empty: Singapore; mainland keys (bailian.console.aliyun.com): https://dashscope.aliyuncs.com/compatible-mode/v1
 DIGEST_POLL_SECONDS=60  # seconds between checks for new links (min 10)
 DIGEST_REPO=LuBolin/digest
 DIGEST_AI=codex         # codex (ChatGPT) or claude
