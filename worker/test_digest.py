@@ -115,6 +115,21 @@ with tempfile.TemporaryDirectory() as tmp:
 
 import summarize  # noqa: E402
 
+# Reprocess with another AI: that AI's default model, only in this context
+_calls = []
+_real = summarize.codex_call, summarize.claude_call
+summarize.codex_call = lambda model, *a: _calls.append(("codex", model))
+summarize.claude_call = lambda model, *a: _calls.append(("claude", model))
+os.environ["DIGEST_AI"], os.environ["DIGEST_MODEL"] = "codex", "gpt-x"
+summarize.call("gpt-x", "s", "c", None, "low")
+_tok = summarize.AI.set("claude")
+summarize.call("gpt-x", "s", "c", None, "low")
+summarize.AI.reset(_tok)
+summarize.call("gpt-x", "s", "c", None, "low")
+assert _calls == [("codex", "gpt-x"), ("claude", summarize.CLAUDE_MODEL), ("codex", "gpt-x")], _calls
+summarize.codex_call, summarize.claude_call = _real
+del os.environ["DIGEST_AI"], os.environ["DIGEST_MODEL"]
+
 
 def objects(node):
     if isinstance(node, dict):
@@ -211,6 +226,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert library.read() == {"groups": [{"id": 1, "name": "Unreal Engine", "entries": [1, 3], "digested": [], "digestedAt": None}], "archived": [2]}
     library.post("archive", {"n": 2, "on": False})
     assert library.read()["archived"] == []
+    library.post("archive", {"ns": [1, 2, 77], "on": True})  # bulk, from Select
+    assert library.read()["archived"] == [1, 2]
+    library.post("archive", {"ns": [1, 2], "on": False})
+    library.post("add", {"id": 1, "entries": [2]})
+    library.post("remove", {"id": 1, "ns": [1, 2]})
+    assert library.read()["groups"][0]["entries"] == [3]
+    library.post("add", {"id": 1, "entries": [1]})
+
+    # Reprocess: reopen the issues, swap the AI label, check now
+    sent, labelled = [], []
+    digest.gh = lambda path, *a: sent.append((path, a))
+    digest.set_label = lambda n, add=None, remove=None: labelled.append((n, add, remove))
+    digest.WAKE.clear()
+    assert digest.reprocess({"ns": [2, "3", 99], "ai": "claude"}) == {"ns": [2, 3]}
+    assert (2, "ai:claude", None) in labelled and (3, None, "ai:codex") in labelled and (2, None, "failed") in labelled
+    assert sent == [(f"repos/{digest.REPO}/issues/{n}", ("-X", "PATCH", "-f", "state=open")) for n in (2, 3)] and digest.WAKE.is_set()
+    for bad in ({"ns": [99]}, {"ns": [2], "ai": "gpt"}):
+        try:
+            digest.reprocess(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
 
     seen = {}
 

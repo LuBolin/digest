@@ -311,7 +311,7 @@ class Store:
 
 class Handler(BaseHTTPRequestHandler):
     store = None
-    add_link = None
+    actions = {}  # worker jobs the page can start: name -> fn(body)
 
     def log_message(self, *args):
         pass
@@ -398,8 +398,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             path = urlparse(self.path).path
-            if path == "/api/lib/link" and self.add_link:
-                return self.send(200, self.add_link(body))
+            if path.removeprefix("/api/lib/") in self.actions:
+                return self.send(200, self.actions[path.removeprefix("/api/lib/")](body))
             if path.startswith("/api/lib/"):
                 return self.send(200, library.post(path.removeprefix("/api/lib/"), body))
             if path == "/api/login":
@@ -426,11 +426,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {"error": f"{type(e).__name__}: {e}"})
 
 
-def serve(folder, status=lambda: {}, add_link=None):
-    """status: what the worker is doing, shown on the Digest page; add_link: opens an issue for a link. The worker passes both."""
+def serve(folder, status=lambda: {}, actions=None):
+    """status: what the worker is doing, shown on the Digest page; actions: name -> fn(body) for /api/lib/<name>. The worker passes both."""
     Handler.store = Store(folder)
     Handler.status = staticmethod(status)
-    Handler.add_link = staticmethod(add_link)
+    Handler.actions = actions or {}
     try:
         server = HTTPServer(  # one request at a time: no two writes to a file at once
             ("127.0.0.1", PORT), Handler)

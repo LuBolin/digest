@@ -1,5 +1,6 @@
 """Model calls through the Codex or Claude Code CLI on this PC (your subscriptions): pick video moments, write the entry."""
 import base64
+import contextvars
 import glob
 import json
 import os
@@ -96,10 +97,21 @@ def claude_exe():
     return exe
 
 
+CLAUDE_MODEL = "claude-opus-5-5"
+AI = contextvars.ContextVar("AI", default="")  # codex or claude for one entry (Reprocess with another AI); other threads keep the setting
+
+
+def default_ai():
+    return os.environ.get("DIGEST_AI", "codex").lower()
+
+
 def call(model, system, content, schema, effort):
-    """One model turn whose output must match schema, on the AI that DIGEST_AI names: codex (default) or claude."""
-    if os.environ.get("DIGEST_AI", "codex").lower() == "claude":
-        return claude_call(model or "claude-opus-5-5", system, content, schema, effort)
+    """One model turn whose output must match schema, on the AI that DIGEST_AI names (codex by default) or AI overrides."""
+    ai = AI.get() or default_ai()
+    if ai != default_ai():
+        model = None  # DIGEST_MODEL names a model of the other AI: use this one's default
+    if ai == "claude":
+        return claude_call(model or CLAUDE_MODEL, system, content, schema, effort)
     return codex_call(model, system, content, schema, effort)
 
 

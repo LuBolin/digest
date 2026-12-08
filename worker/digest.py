@@ -269,6 +269,26 @@ def add_link(body):
     return {"n": issue["number"]}
 
 
+AIS = ("codex", "claude")
+
+
+def reprocess(body):
+    """Rebuild entries from the page: reopen their issues, optionally with another AI (label ai:codex / ai:claude)."""
+    ns = library.numbers(body.get("ns", []))
+    ai = body.get("ai") or ""
+    if not ns or ai not in ("", *AIS):
+        raise ValueError("Pick entries to reprocess")
+    for n in ns:
+        for old in ("failed", "retried", *[f"ai:{a}" for a in AIS if a != ai]):
+            set_label(n, remove=old)
+        if ai:
+            set_label(n, add=f"ai:{ai}")
+        gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=open")
+    log.info("Reprocessing %s with %s", ns, ai or "the default AI")
+    WAKE.set()
+    return {"ns": ns}
+
+
 def process(issue):
     try:
         set_status(state="processing", n=issue["number"], step="Starting")
@@ -299,8 +319,18 @@ def process_issue(issue):
         if sources.find_url(issue["title"]):  # opened on GitHub with the link as its title
             retitle_then_wake(n, url)
         shutil.rmtree(work, ignore_errors=True)
-        entry = build_entry(url, note, work, n, issue["created_at"])
+        import summarize
+
+        ai = next((a for a in AIS if f"ai:{a}" in labels(issue)), "") or summarize.default_ai()
+        reset = summarize.AI.set(ai)
+        try:
+            entry = build_entry(url, note, work, n, issue["created_at"])
+        finally:
+            summarize.AI.reset(reset)
         entry["key"] = key
+        # which AI wrote it, so the page can show what a Reprocess would change
+        entry["ai"] = ai
+        entry["model"] = (MODEL if ai == summarize.default_ai() else "") or (summarize.CLAUDE_MODEL if ai == "claude" else "")
         step("Publishing")
         publish(entry, work)
         gh(f"repos/{REPO}/issues/{n}/comments", "-f", f"body={comment_body(entry)}")
@@ -355,11 +385,11 @@ def main():
         log.info("Another worker is already running.")
         return
 
-    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d")):
+    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d"), ("ai:codex", "aa9d8d"), ("ai:claude", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
     threading.Thread(target=beat_forever, daemon=True).start()
-    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, add_link), daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess}), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:

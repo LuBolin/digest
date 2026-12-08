@@ -93,9 +93,10 @@ def post(action, body):
             g["entries"] = sorted(set(g["entries"]) | set(numbers(body.get("entries", []))))
         elif action == "remove":
             g = find(lib, body.get("id"))
-            g["entries"] = [n for n in g["entries"] if str(n) != str(body.get("n"))]
+            drop = {str(n) for n in body.get("ns") or [body.get("n")]}
+            g["entries"] = [n for n in g["entries"] if str(n) not in drop]
         elif action == "archive":
-            n = numbers([body.get("n")])
+            n = numbers(body.get("ns") or [body.get("n")])
             on = set(lib["archived"]) | set(n) if body.get("on") else set(lib["archived"]) - set(n)
             lib["archived"] = sorted(on)
         elif action == "digest":

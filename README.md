@@ -73,6 +73,11 @@ numbered links back to the entries. **Suggest group** asks the AI for a new grou
 no group. Saved to `docs/data/library.json` and `docs/data/groups/`, pushed after a quiet half minute;
 phones read them from the site.
 
+**Select** (top of the list) picks several entries for one action: add or move to a group, remove from
+the group on screen, archive, or reprocess. **Reprocess…** (also on each entry) reopens the entry's
+issue, with the default AI, Codex or Claude (label `ai:codex` / `ai:claude`), and the new version
+replaces the old one. Each entry shows which AI wrote it.
+
 Browsers that block a public page from reaching `localhost` get an **Edit on this PC** link to
 http://localhost:8790/digest/, the same page served by the worker from this PC's copy.
 

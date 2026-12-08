@@ -47,7 +47,7 @@ const ICON = {
 };
 const $ = (id) => document.getElementById(id);
 const LOCAL = "http://localhost:8790"; // the worker on your PC: groups, archive and the AI jobs go through it
-const state = { rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {} };
+const state = { rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {}, selecting: false, picked: new Set(), redo: new Map() };
 
 // Owner mode: open the page once with ?owner on each of your devices.
 const params = new URLSearchParams(location.search);
@@ -68,8 +68,10 @@ async function load() {
     fetch(`https://api.github.com/repos/${REPO}/issues?state=open&creator=${OWNER}&per_page=100`)
       .then((r) => (r.ok ? r.json() : [])).catch(() => []),
   ]).then(([, ...rest]) => rest);
+  for (const r of rows) if (state.cache[r.n] && state.cache[r.n].processed !== r.processed) delete state.cache[r.n]; // reprocessed
   state.rows = rows;
   state.inbox = [];
+  state.redo = new Map(); // entries whose issue is open again: Reprocess
   for (const i of issues) {
     const names = i.labels.map((l) => l.name);
     if (i.pull_request) continue;
@@ -80,7 +82,7 @@ async function load() {
       continue;
     }
     const url = findUrl(i.title) || findUrl(i.body);
-    if (rows.some((r) => r.n === i.number)) continue; // processed but not closed yet
+    if (rows.some((r) => r.n === i.number)) { state.redo.set(i.number, names.includes("failed") ? "failed" : "pending"); continue; }
     state.inbox.push({
       n: i.number, url, title: findUrl(i.title) ? "" : i.title, added: i.created_at, issue: i.html_url, source: url ? detect(url) : "WEB",
       status: names.includes("failed") ? "failed" : names.includes("processing") ? "processing" : "pending",
@@ -298,7 +300,10 @@ function renderLog(current) {
     $("log").innerHTML = `<p class="empty">${state.filter === "all" ? (owner ? "Nothing yet. Add a link to start." : "Nothing here yet.") : "Nothing matches."}</p>`;
     return;
   }
-  let html = "", day = "";
+  let html = state.editable ? `<div class="log-tools">${state.selecting
+    ? `<button type="button" class="link-btn" data-pick-all>All</button><button type="button" class="link-btn" data-select>Done</button>`
+    : `<button type="button" class="link-btn" data-select title="Pick entries to move, archive or reprocess">Select</button>`}</div>` : "";
+  let day = "";
   for (const it of items) {
     const d = dayLabel(it.added);
     if (d !== day) html += `<p class="eyebrow">${esc((day = d))}</p>`;
@@ -309,7 +314,11 @@ function renderLog(current) {
       html += `<a class="row" href="${esc(it.issue)}" target="_blank" rel="noopener"><span class="row-title${it.title ? "" : " raw"}">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
     } else {
       const kind = KIND[it.kind] ? `<b class="kind-${it.kind}">${KIND[it.kind]}</b> ` : "";
-      html += `<a class="row${isArchived(it) ? " archived" : ""}" href="#/e/${it.n}" ${it.n === current ? 'aria-current="true"' : ""} draggable="${state.editable}"><span class="row-title">${esc(it.title)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span>${kind}${esc(it.verdict)}</span></span></a>`;
+      const pick = state.selecting ? ` role="checkbox" aria-checked="${state.picked.has(it.n)}"` : it.n === current ? ' aria-current="true"' : "";
+      const redo = state.redo.get(it.n);
+      const live = state.worker.state === "processing" && state.worker.n === it.n && state.worker.step;
+      const note = redo === "failed" ? `<b class="failed">Reprocess failed</b>` : redo ? `<b class="processing">${esc(live ? `${live}…` : "Reprocessing…")}</b>` : kind + esc(it.verdict);
+      html += `<a class="row${isArchived(it) ? " archived" : ""}${state.selecting ? " picking" : ""}" href="#/e/${it.n}" data-n="${it.n}"${pick} draggable="${state.editable}">${state.selecting ? '<span class="pick" aria-hidden="true"></span>' : ""}<span class="row-title">${esc(it.title)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span>${note}</span></span></a>`;
     }
   }
   $("log").innerHTML = html;
@@ -324,7 +333,8 @@ async function renderEntry(n) {
   if (!e) { box.innerHTML = `<p class="empty">Couldn't load this entry.</p>`; return; }
   const ts = (t) => (t == null ? "" : `<a class="ts" href="${esc(safeUrl(atTime(e.url, e.source, t)))}" target="_blank" rel="noopener">${mmss(t)}</a>`);
   const v = e.verdict;
-  const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`].filter(Boolean);
+  const by = e.ai ? `by ${e.ai === "claude" ? "Claude" : "Codex"}${e.model ? ` (${e.model})` : ""}` : "";
+  const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`, by].filter(Boolean);
   let html = `<div class="entry-head">
     <h1>${esc(e.title)}</h1>
     <div class="entry-meta"><span>${meta.map(esc).join(" · ")}</span>
@@ -354,6 +364,8 @@ async function renderEntry(n) {
   box.innerHTML = html;
 }
 
+const REDO = `<option value="">Reprocess…</option><option value="default">With the default AI</option><option value="codex">With Codex</option><option value="claude">With Claude</option>`;
+
 function entryTools(n) {
   const mine = state.lib.groups.filter((g) => g.entries.includes(n));
   const chips = mine.map((g) => `<span class="chip"><a href="#/g/${g.id}">${esc(g.name)}</a>${state.editable
@@ -362,6 +374,7 @@ function entryTools(n) {
   const others = state.lib.groups.filter((g) => !g.entries.includes(n));
   return `<div class="entry-tools" data-n="${n}">${chips}
     <select class="add-group" aria-label="Add to group"><option value="">Add to group…</option>${others.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("")}<option value="new">New group…</option></select>
+    <select class="add-group redo" aria-label="Reprocess">${REDO}</select>
     <button type="button" class="btn-ghost" data-archive title="Shortcut: E">${state.archived.has(n) ? "Unarchive" : "Archive"}</button></div>`;
 }
 
@@ -420,6 +433,7 @@ function render() {
   workerStatus();
   renderFilters();
   renderLog(n);
+  renderBulk();
   if (g) renderGroup(+g[1]);
   else renderEntry(n);
   if (m && !wide) scrollTo(0, 0);
@@ -590,6 +604,94 @@ $("filters").addEventListener("drop", (ev) => {
   libPost("add", { id: g.id, entries: [n] }).then((d) => d && toast(`Added to ${g.name}`, () => libPost("remove", { id: g.id, n })));
 });
 
+// Select: pick entries in the list, then act on all of them from the bar at the bottom.
+function stopSelecting() {
+  state.selecting = false;
+  state.picked.clear();
+  render();
+}
+function renderBulk() {
+  const el = $("bulk");
+  el.hidden = !state.selecting;
+  document.body.classList.toggle("selecting", state.selecting);
+  if (!state.selecting) return;
+  const ns = [...state.picked], off = ns.length ? "" : " disabled";
+  const here = state.filter.startsWith("g:") ? group(state.filter.slice(2)) : null;
+  const targets = state.lib.groups.filter((g) => g !== here);
+  el.innerHTML = `<span class="bulk-count">${ns.length} selected</span>
+    <select class="add-group" data-bulk="group" aria-label="${here ? "Move" : "Add"} to group"${off}><option value="">${here ? "Move" : "Add"} to group…</option>${targets.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("")}<option value="new">New group…</option></select>
+    ${here ? `<button type="button" class="btn-ghost" data-bulk="ungroup"${off}>Remove from group</button>` : ""}
+    <button type="button" class="btn-ghost" data-bulk="archive"${off}>${ns.length && ns.every((n) => state.archived.has(n)) ? "Unarchive" : "Archive"}</button>
+    <select class="add-group" data-bulk="redo" aria-label="Reprocess"${off}>${REDO}</select>`;
+}
+const howMany = (ns) => (ns.length === 1 ? `#${ns[0]}` : `${ns.length} entries`);
+
+async function bulk(action, value) {
+  const ns = [...state.picked];
+  const here = state.filter.startsWith("g:") ? group(state.filter.slice(2)) : null;
+  if (action === "redo") return reprocess(ns, value);
+  if (action === "archive") {
+    const on = !ns.every((n) => state.archived.has(n));
+    if (await libPost("archive", { ns, on })) toast(`${on ? "Archived" : "Unarchived"} ${howMany(ns)}`, () => libPost("archive", { ns, on: !on }));
+  } else if (action === "ungroup") {
+    if (await libPost("remove", { id: here.id, ns })) toast(`Removed ${howMany(ns)} from ${here.name}`, () => libPost("add", { id: here.id, entries: ns }));
+  } else if (action === "group") {
+    if (value === "new") newGroup(ns);
+    else if (!(await libPost("add", { id: +value, entries: ns }))) return;
+    if (here) await libPost("remove", { id: here.id, ns }); // moving out of the group on screen
+    if (value !== "new") toast(`${here ? "Moved" : "Added"} ${howMany(ns)} to ${group(value).name}`);
+  }
+  stopSelecting();
+}
+
+async function reprocess(ns, ai) {
+  const who = { default: "the default AI", codex: "Codex", claude: "Claude" }[ai];
+  if (!confirm(`Reprocess ${ns.length === 1 ? "this entry" : `${ns.length} entries`} with ${who}? The new version replaces the old one.`)) return;
+  try {
+    const r = await fetch(`${LOCAL}/api/lib/reprocess`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ns, ai: ai === "default" ? "" : ai }) });
+    const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+    if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+    for (const n of data.ns) state.redo.set(n, "pending");
+    toast(`Reprocessing ${howMany(data.ns)}`);
+    if (state.selecting) stopSelecting();
+    else render();
+  } catch (e) {
+    toast(e instanceof TypeError ? "Can't reach the worker on your PC." : e.message);
+  }
+}
+
+$("log").addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-select]")) {
+    state.selecting = !state.selecting;
+    state.picked.clear();
+    return render();
+  }
+  if (ev.target.closest("[data-pick-all]")) {
+    const shown = [...document.querySelectorAll("#log [data-n]")].map((a) => +a.dataset.n);
+    const all = shown.every((n) => state.picked.has(n));
+    for (const n of shown) all ? state.picked.delete(n) : state.picked.add(n);
+  } else {
+    const row = state.selecting && ev.target.closest("[data-n]");
+    if (!row) return;
+    ev.preventDefault();
+    const n = +row.dataset.n;
+    state.picked.has(n) ? state.picked.delete(n) : state.picked.add(n);
+  }
+  renderLog(null);
+  renderBulk();
+});
+$("bulk").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-bulk]");
+  if (b) bulk(b.dataset.bulk);
+});
+$("bulk").addEventListener("change", (ev) => {
+  const sel = ev.target.closest("select[data-bulk]");
+  if (!sel || !sel.value) return;
+  const v = sel.value;
+  sel.value = "";
+  bulk(sel.dataset.bulk, v);
+});
+
 function archive(n, on, next) {
   libPost("archive", { n, on }).then((d) => {
     if (!d) return;
@@ -607,7 +709,8 @@ $("entry").addEventListener("change", (ev) => {
   const sel = ev.target.closest(".add-group");
   if (!sel || !sel.value) return;
   const n = +sel.closest("[data-n]").dataset.n;
-  if (sel.value === "new") newGroup([n]);
+  if (sel.classList.contains("redo")) reprocess([n], sel.value);
+  else if (sel.value === "new") newGroup([n]);
   else libPost("add", { id: +sel.value, entries: [n] });
   sel.value = "";
 });
@@ -653,6 +756,7 @@ $("sheet-form").addEventListener("submit", (ev) => {
 });
 addEventListener("hashchange", render);
 addEventListener("keydown", (ev) => { // j / k: next / previous entry in the list as filtered; e: archive it
+  if (ev.key === "Escape" && state.selecting && !ev.target.closest?.("dialog")) return stopSelecting();
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.("input, textarea, select, dialog")) return;
   if (ev.key === "e" && state.editable) {
     const n = +(location.hash.match(/^#\/e\/(\d+)/)?.[1] || document.querySelector("#log [aria-current]")?.getAttribute("href").slice(4) || 0);
