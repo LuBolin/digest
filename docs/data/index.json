@@ -13,7 +13,8 @@
    "insight",
    "tip",
    "trend"
-  ]
+  ],
+  "original_title": "PHP's biggest defender just rebuilt his life's work in Rust..."
  },
  {
   "n": 1,
@@ -22,14 +23,15 @@
   "added": "2026-12-06T09:20:36Z",
   "processed": "2026-12-06T09:21:47+00:00",
   "duration": 39.366,
+  "key": "X:2128907172826288167",
   "verdict": "39-second promo teaser with no demo depth.",
+  "kind": "skip",
   "kinds": [
    "insight",
    "tip",
    "tool",
    "trend"
   ],
-  "kind": "skip",
-  "key": "X:2128907172826288167"
+  "original_title": "Today we're introducing Juice-1, the first design taste model."
  }
 ]
