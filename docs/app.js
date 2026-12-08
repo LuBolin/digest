@@ -288,7 +288,7 @@ function renderFilters() {
 
 function passes(item) {
   const f = state.filter;
-  if (f.startsWith("g:")) return !item.status && (group(f.slice(2))?.entries || []).includes(item.n);
+  if (f.startsWith("g:")) return (group(f.slice(2))?.entries || []).includes(item.n);
   if (f === "archived") return isArchived(item);
   if (isArchived(item)) return false;
   if (f === "all") return true;
@@ -314,9 +314,9 @@ function renderLog(current) {
     if (d !== day) html += `<p class="eyebrow">${esc((day = d))}</p>`;
     if (it.status) {
       const step = state.worker.state === "processing" && state.worker.n === it.n && state.worker.step;
-      const word = { pending: "Pending", processing: step ? `${step}…` : "Processing…", failed: "Failed · open to retry" }[it.status];
+      const word = { pending: "Pending", processing: step ? `${step}…` : "Processing…", failed: "Failed" }[it.status];
       const shown = it.title || (it.url ? it.url.replace(/^https?:\/\/(www\.)?/, "") : `Issue #${it.n}`);
-      html += `<a class="row" href="${esc(it.issue)}" target="_blank" rel="noopener"><span class="row-title${it.title ? "" : " raw"}">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
+      html += `<a class="row" href="#/q/${it.n}"${it.n === current ? ' aria-current="true"' : ""} draggable="${state.editable}"><span class="row-title${it.title ? "" : " raw"}">${esc(shown)}</span><time>${hhmm(it.added)}</time><span class="row-meta"><span class="src">${esc(it.source)}</span><span class="${it.status}">${word}</span></span></a>`;
     } else {
       const kind = KIND[it.kind] ? `<b class="kind-${it.kind}">${KIND[it.kind]}</b> ` : "";
       const pick = state.selecting ? ` role="checkbox" aria-checked="${state.picked.has(it.n)}"` : it.n === current ? ' aria-current="true"' : "";
@@ -371,7 +371,7 @@ async function renderEntry(n) {
 
 const REDO = `<option value="">Reprocess…</option><option value="default">With the default AI</option><option value="codex">With Codex</option><option value="claude">With Claude</option>`;
 
-function entryTools(n) {
+function entryTools(n, waiting = false) {
   const mine = state.lib.groups.filter((g) => g.entries.includes(n));
   const chips = mine.map((g) => `<span class="chip"><a href="#/g/${g.id}">${esc(g.name)}</a>${state.editable
     ? `<button type="button" data-ungroup="${g.id}" aria-label="Remove from ${esc(g.name)}">×</button>` : ""}</span>`).join("");
@@ -379,8 +379,38 @@ function entryTools(n) {
   const others = state.lib.groups.filter((g) => !g.entries.includes(n));
   return `<div class="entry-tools" data-n="${n}">${chips}
     <select class="add-group" aria-label="Add to group"><option value="">Add to group…</option>${others.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("")}<option value="new">New group…</option></select>
-    <select class="add-group redo" aria-label="Reprocess">${REDO}</select>
-    <button type="button" class="btn-ghost" data-archive title="Shortcut: E">${state.archived.has(n) ? "Unarchive" : "Archive"}</button></div>`;
+    ${waiting ? "" : `<select class="add-group redo" aria-label="Reprocess">${REDO}</select>
+    <button type="button" class="btn-ghost" data-archive title="Shortcut: E">${state.archived.has(n) ? "Unarchive" : "Archive"}</button>`}</div>`;
+}
+
+// A link still in the queue: what is known so far, in the same place as an entry.
+function renderPending(n) {
+  const box = $("entry"), it = state.inbox.find((i) => i.n === n);
+  if (!it) {
+    if (rowOf(n)) location.replace(`#/e/${n}`); // processed while open
+    else box.innerHTML = `<p class="empty">This link isn't in the queue any more.</p>`;
+    return;
+  }
+  const live = state.worker.state === "processing" && state.worker.n === n && state.worker.step;
+  const failed = it.status === "failed";
+  const status = failed ? "Failed" : live ? `${live}…` : it.status === "processing" ? "Processing…" : online() ? "Waiting" : "Waiting for your PC";
+  const meta = [label(it.source), `${dayLabel(it.added)} ${hhmm(it.added)}`, `issue #${n}`];
+  box.innerHTML = `<div class="entry-head">
+    <h1${it.title ? "" : ' class="raw-title"'}>${esc(it.title || it.url || `Issue #${n}`)}</h1>
+    <div class="entry-meta"><span>${meta.map(esc).join(" · ")}</span>
+      ${it.url ? `<a class="btn-ghost" href="${esc(safeUrl(it.url))}" target="_blank" rel="noopener">Open original ${ICON.out}</a>` : ""}</div>
+  </div>
+  ${entryTools(n, true)}
+  <div class="verdict waiting${failed ? " failed-box" : ""}"><span class="kind-label">${esc(status)}</span>
+    <strong id="why">${failed ? "The worker couldn't build this entry." : "The summary shows here once your PC processes it."}</strong>
+    ${failed && state.editable ? `<button type="button" class="btn" data-retry>Try again</button>` : ""}</div>
+  <p class="muted"><a href="${esc(it.issue)}" target="_blank" rel="noopener">Issue on GitHub ${ICON.out}</a></p>`;
+  if (failed) { // the worker's comment says why
+    fetch(`https://api.github.com/repos/${REPO}/issues/${n}/comments?per_page=100`).then((r) => (r.ok ? r.json() : [])).then((cs) => {
+      const why = cs.map((c) => c.body).reverse().find((b) => b.startsWith("Failed"));
+      if (why && $("why") && location.hash === `#/q/${n}`) $("why").textContent = why.split("\n")[0];
+    }).catch(() => {});
+  }
 }
 
 async function groupDigest(g) {
@@ -427,7 +457,7 @@ async function renderGroup(id) {
 }
 
 function render() {
-  const m = location.hash.match(/^#\/e\/(\d+)/);
+  const m = location.hash.match(/^#\/[eq]\/(\d+)/); // e: entry, q: link still waiting in the queue
   const g = location.hash.match(/^#\/g\/(\d+)/);
   if (g) state.filter = `g:${g[1]}`;
   if (state.filter.startsWith("g:") && !group(state.filter.slice(2))) state.filter = "all"; // deleted
@@ -440,6 +470,7 @@ function render() {
   renderLog(n);
   renderBulk();
   if (g) renderGroup(+g[1]);
+  else if (location.hash.startsWith("#/q/")) renderPending(n);
   else renderEntry(n);
   if (m && !wide) scrollTo(0, 0);
 }
@@ -577,7 +608,7 @@ $("filters").addEventListener("click", (ev) => {
 // Drag an entry from the list onto a group (or New group) in the sidebar.
 const DRAG = "application/x-digest-entry";
 $("log").addEventListener("dragstart", (ev) => {
-  const a = ev.target.closest?.('a[href^="#/e/"]');
+  const a = ev.target.closest?.('a[href^="#/e/"], a[href^="#/q/"]');
   if (!a || !state.editable) return;
   ev.dataTransfer.setData(DRAG, a.getAttribute("href").slice(4));
   ev.dataTransfer.effectAllowed = "copy";
@@ -705,7 +736,7 @@ function archive(n, on, next) {
   });
 }
 const nextEntry = () => {
-  const links = [...document.querySelectorAll('#log a[href^="#/e/"]')].map((a) => a.getAttribute("href"));
+  const links = [...document.querySelectorAll('#log a[href^="#/e/"], #log a[href^="#/q/"]')].map((a) => a.getAttribute("href"));
   const at = links.indexOf(document.querySelector("#log [aria-current]")?.getAttribute("href"));
   return at < 0 ? null : links[at + 1] || links[at - 1] || null;
 };
@@ -720,6 +751,13 @@ $("entry").addEventListener("change", (ev) => {
   sel.value = "";
 });
 $("entry").addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-retry]")) {
+    const n = +location.hash.slice(4);
+    fetch(`${LOCAL}/api/lib/retry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n }) })
+      .then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error); toast("Trying again"); setTimeout(load, 3000); }))
+      .catch((e) => toast(e instanceof TypeError ? "Can't reach the worker on your PC." : e.message));
+    return;
+  }
   const t = ev.target.closest("[data-ungroup], [data-archive], [data-digest], [data-rename], [data-delete]");
   if (!t) return;
   const n = +t.closest("[data-n]")?.dataset.n;
@@ -769,7 +807,7 @@ addEventListener("keydown", (ev) => { // j / k: next / previous entry in the lis
     return;
   }
   if (ev.key !== "j" && ev.key !== "k") return;
-  const links = [...document.querySelectorAll('#log a[href^="#/e/"]')].map((a) => a.getAttribute("href"));
+  const links = [...document.querySelectorAll('#log a[href^="#/e/"], #log a[href^="#/q/"]')].map((a) => a.getAttribute("href"));
   const at = links.indexOf(document.querySelector("#log [aria-current]")?.getAttribute("href"));
   const next = links[at + (ev.key === "j" ? 1 : -1)] || links[at < 0 ? 0 : at];
   if (next) location.hash = next;

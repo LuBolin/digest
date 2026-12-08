@@ -62,9 +62,15 @@ def clean_name(name):
     return name
 
 
-def numbers(values):
-    """Entry numbers from the page: whole numbers of entries that exist (the page is not trusted to know)."""
+WAITING = lambda: set()  # issue numbers of links still in the queue; the worker sets this
+
+
+def numbers(values, waiting=False):
+    """Entry numbers from the page: whole numbers of entries that exist (the page is not trusted to know).
+    waiting: links still in the queue count too; a group keeps them, and they become entries with the same number."""
     known = entry_numbers()
+    if waiting and any(str(v).isdigit() and int(v) not in known for v in values):
+        known |= WAITING()  # a GitHub call, so only when a number isn't an entry yet
     return sorted({int(v) for v in values if str(v).isdigit() and int(v) in known})
 
 
@@ -82,7 +88,7 @@ def post(action, body):
             if any(g["name"].lower() == name.lower() for g in lib["groups"]):
                 raise ValueError(f"There's already a group called {name}.")
             gid = max((g["id"] for g in lib["groups"]), default=0) + 1
-            lib["groups"].append({"id": gid, "name": name, "entries": numbers(body.get("entries", [])), "digested": [], "digestedAt": None})
+            lib["groups"].append({"id": gid, "name": name, "entries": numbers(body.get("entries", []), waiting=True), "digested": [], "digestedAt": None})
         elif action == "rename":
             find(lib, body.get("id"))["name"] = clean_name(body.get("name"))
         elif action == "delete":
@@ -90,7 +96,7 @@ def post(action, body):
             (GROUPS / f"{body.get('id')}.json").unlink(missing_ok=True)
         elif action == "add":
             g = find(lib, body.get("id"))
-            g["entries"] = sorted(set(g["entries"]) | set(numbers(body.get("entries", []))))
+            g["entries"] = sorted(set(g["entries"]) | set(numbers(body.get("entries", []), waiting=True)))
         elif action == "remove":
             g = find(lib, body.get("id"))
             drop = {str(n) for n in body.get("ns") or [body.get("n")]}

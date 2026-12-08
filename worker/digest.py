@@ -272,6 +272,23 @@ def add_link(body):
     return {"n": issue["number"]}
 
 
+def waiting():
+    """Issue numbers of the owner's open links, failed ones included."""
+    items = gh(f"repos/{REPO}/issues?state=open&creator={OWNER}&per_page=100")
+    return {i["number"] for i in items if "pull_request" not in i and "status" not in labels(i)}
+
+
+def retry(body):
+    """Try a failed link again from the page."""
+    n = int(body.get("n", 0))
+    if n not in waiting():
+        raise ValueError(f"#{n} isn't waiting in the queue")
+    for old in ("failed", "retried"):
+        set_label(n, remove=old)
+    WAKE.set()
+    return {"n": n}
+
+
 AIS = ("codex", "claude")
 
 
@@ -391,8 +408,9 @@ def main():
     for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d"), ("ai:codex", "aa9d8d"), ("ai:claude", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
+    library.WAITING = waiting
     threading.Thread(target=beat_forever, daemon=True).start()
-    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess}), daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess, "retry": retry}), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:

@@ -250,6 +250,25 @@ with tempfile.TemporaryDirectory() as tmp:
         except ValueError:
             pass
 
+    # Links still in the queue: groups keep them; Retry clears the failed label
+    library.WAITING = lambda: {12}
+    library.post("add", {"id": 1, "entries": [12, 13]})
+    assert library.read()["groups"][0]["entries"] == [1, 3, 12], library.read()
+    library.post("remove", {"id": 1, "ns": [12]})
+    library.WAITING = lambda: (_ for _ in ()).throw(AssertionError("asked GitHub for known entries"))
+    library.post("add", {"id": 1, "entries": [2]})  # all entries already: no GitHub call
+    library.post("remove", {"id": 1, "ns": [2]})
+    library.WAITING = lambda: set()
+    digest.waiting = lambda: {12}
+    labelled.clear()
+    digest.WAKE.clear()
+    assert digest.retry({"n": "12"}) == {"n": 12} and (12, None, "failed") in labelled and digest.WAKE.is_set()
+    try:
+        digest.retry({"n": 5})
+        raise AssertionError("retried a closed issue")
+    except ValueError:
+        pass
+
     seen = {}
 
     def fake_digest(name, text, model, lang="English"):
