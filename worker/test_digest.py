@@ -155,6 +155,28 @@ sse = [b'data: {"choices":[{"delta":{"content":"[00:01] SAY:"}}],"usage":null}\n
        b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3}}\n', b"data: [DONE]\n"]
 assert qwen.read_stream(sse) == ("[00:01] SAY: hi", {"prompt_tokens": 10, "completion_tokens": 3})
 
+# The watch log is saved per video: a restart or a Reprocess doesn't pay Qwen again, a new Qwen model does
+with tempfile.TemporaryDirectory() as tmp:
+    _real_q = qwen.shrink, qwen.ask, qwen.MODEL, os.environ.get("DASHSCOPE_API_KEY")
+    os.environ["DASHSCOPE_API_KEY"] = "test"
+    asked = []
+    qwen.shrink = lambda video, work: [(0.0, "p0"), (60.0, "p1")]
+    qwen.ask = lambda piece: asked.append(piece) or "[00:05] SAY: 你好"
+    saved = Path(tmp) / "qwen" / "v.json"
+    first = qwen.watch(Path("v.mp4"), Path(tmp), saved)
+    assert first == [(5.0, "SAY: 你好"), (65.0, "SAY: 你好")] and len(asked) == 2
+    assert qwen.watch(Path("v.mp4"), Path(tmp), saved) == first and len(asked) == 2
+    qwen.MODEL = "qwen-next"
+    qwen.watch(Path("v.mp4"), Path(tmp), saved)
+    assert len(asked) == 4
+    qwen.ask = lambda piece: (_ for _ in ()).throw(OSError("down"))
+    qwen.MODEL = "qwen-other"
+    assert qwen.watch(Path("v.mp4"), Path(tmp), saved) == []  # a failure saves nothing, falls back to Whisper
+    assert json.loads(saved.read_text(encoding="utf-8"))["model"] == "qwen-next"
+    qwen.shrink, qwen.ask, qwen.MODEL = _real_q[:3]
+    if _real_q[3] is None:
+        del os.environ["DASHSCOPE_API_KEY"]
+
 import sorter  # noqa: E402
 
 assert sorter.list_id("https://www.youtube.com/watch?v=abc&list=PLx-1_y") == "PLx-1_y"

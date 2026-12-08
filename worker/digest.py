@@ -8,6 +8,7 @@ Settings come from the .env file DIGEST_ENV names (default ~/.digest.env), never
 The running worker reloads that file whenever it changes.
 """
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -164,7 +165,8 @@ def build_entry(url, note, work, n, added):
     moments = []
     if item.video:
         step("Watching the video" if os.environ.get("DASHSCOPE_API_KEY") else "Transcribing")
-        item.transcript = qwen.watch(item.video, work / "qwen")
+        saved = STATE / "qwen" / f"{hashlib.sha1(sources.canonical(url).encode()).hexdigest()[:20]}.json"  # one per video
+        item.transcript = qwen.watch(item.video, work / "qwen", saved)
         if not item.transcript:
             step("Transcribing")
             item.transcript = sources.transcribe(item.video, WHISPER)

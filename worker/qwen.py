@@ -30,14 +30,23 @@ Keep SEE lines short. No talking-head descriptions, no commentary, nothing else.
 LINE_RE = re.compile(r"^\s*\[(\d+):(\d{2})(?::(\d{2}))?\]\s*(.+)$")
 
 
-def watch(video: Path, work: Path):
-    """[(start_seconds, "SAY: ..." / "SEE: ...")] for the whole video, or [] when off or failed."""
+def watch(video: Path, work: Path, cache: Path = None):
+    """[(start_seconds, "SAY: ..." / "SEE: ...")] for the whole video, or [] when off or failed.
+    cache: a saved log for this link, reused while MODEL is the same, so a restart or a Reprocess doesn't pay again."""
     if not os.environ.get("DASHSCOPE_API_KEY"):
         return []
+    if cache and cache.exists():
+        saved = json.loads(cache.read_text(encoding="utf-8"))
+        if saved.get("model") == MODEL:
+            log.info("Qwen: reusing the saved log (%s)", cache.name)
+            return [tuple(line) for line in saved["lines"]]
     try:
         lines = []
         for start, piece in shrink(video, work):
             lines += parse_log(ask(piece), start)
+        if cache and lines:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps({"model": MODEL, "lines": lines}, ensure_ascii=False), encoding="utf-8")
         return lines
     except Exception as e:
         log.warning("Qwen watcher failed (%s); using Whisper", e)
