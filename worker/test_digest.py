@@ -211,8 +211,20 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "b" not in looked and sorted(looked) == list("cdef")  # b's saved title reused; c-e failed before, f is new
     assert s["items"][0]["title"] == "原b"
     assert [i["id"] for i in s["items"]] == list("bcdef") and s["choice"] == {"b": "keep", "c": "keep"} and s["later"] == ["e"]
+    import sources as _src
+    pages = []
+    _src.youtube_page = lambda vid: pages.append(vid) or ({"posted": "2026-12-02", "avatar": "https://a"} if vid != "d" else {})
+    assert store.meta("WL", "b") == store.meta("WL", "b") == {"posted": "2026-12-02", "avatar": "https://a"}
+    assert store.meta("WL", "d") == {} and store.meta("WL", "d") == {} and pages == ["b", "d", "d"]  # saved once; failures retried
+    try:
+        store.meta("WL", "zz")
+        raise AssertionError("looked up a video outside the list")
+    except ValueError:
+        pass
+    vids = vids[1:]  # b leaves the list: its saved lookup goes too
+    assert store.load("WL")["meta"] == {}
     (sorter.DIR / "login.json").write_text('{"source": "firefox"}')
-    assert store.lists() == [{"id": "WL", "title": "T", "count": 5, "left": 3}] and sorter.login_source() == "firefox"
+    assert store.lists() == [{"id": "WL", "title": "T", "count": 4, "left": 3}] and sorter.login_source() == "firefox"
     (sorter.DIR / "login.json").unlink()
 
     for k in ("COOKIES_FILE", "COOKIES_BROWSER"):

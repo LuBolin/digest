@@ -31,6 +31,10 @@ const dayLabel = (iso) => {
   const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 864e5);
   return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 };
+const shortDate = (iso) => {
+  const d = new Date(iso);
+  return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+};
 // Link to the original at a time, where the site supports it.
 function atTime(url, source, t) {
   if (t == null) return url;
@@ -341,10 +345,11 @@ async function renderEntry(n) {
   const writer = e.ai ? `${e.ai === "claude" ? "Claude" : "Codex"}${e.model ? ` (${e.model})` : ""}` : "";
   const watcher = e.watched?.startsWith("whisper") ? "Whisper" : e.watched || ""; // what heard/watched the video
   const by = watcher || writer ? `by ${[watcher, writer].filter(Boolean).join(" + ")}` : "";
-  const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, `${dayLabel(e.added)} ${hhmm(e.added)}`, by].filter(Boolean);
+  const meta = [label(e.source), e.duration ? mmss(e.duration) : "", e.author, e.posted ? `Posted ${shortDate(e.posted)}` : "", `Added ${dayLabel(e.added)} ${hhmm(e.added)}`, by].filter(Boolean);
+  const avatar = e.avatar ? `<img class="avatar" src="${esc(safeUrl(e.avatar))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
   let html = `<div class="entry-head">
     <h1>${esc(e.title)}</h1>
-    <div class="entry-meta"><span>${meta.map(esc).join(" · ")}</span>
+    <div class="entry-meta"><span class="byline">${avatar}<span>${meta.map(esc).join(" · ")}</span></span>
       <a class="btn-ghost" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">Open original ${ICON.out}</a></div>
   </div>
   ${entryTools(e.n)}

@@ -102,6 +102,8 @@ body.selecting .log { padding-bottom: 72px; }
 .entry h1 { margin: 0; font: 34px/1.12 var(--display); color: var(--accent); overflow-wrap: anywhere; }
 .entry-head { display: flex; flex-direction: column; gap: 10px; }
 .entry-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.entry-meta .byline { display: flex; align-items: center; gap: 8px; }
+.avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--bg); }
 .entry-meta .btn-ghost { margin-left: auto; height: 36px; border-color: var(--primary); font-size: 13px; }
 .back { display: none; }
 /* Verdict: the triage call, coloured by kind and named in words, so colour is never the only signal */

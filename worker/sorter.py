@@ -295,8 +295,23 @@ class Store:
         fresh["titles"] = original_titles([i["id"] for i in fresh["items"]], old.get("titles", {}))  # saved: later loads look up new videos only
         for i in fresh["items"]:
             i["title"] = fresh["titles"].get(i["id"], i["title"])
+        fresh["meta"] = {k: v for k, v in old.get("meta", {}).items() if k in ids}
         fresh["loaded"] = datetime.now().isoformat(timespec="seconds")
         return self.put(fresh)
+
+    def meta(self, pid, vid):
+        """{"posted", "avatar"} for one video, looked up when its card shows and saved with the list."""
+        from sources import youtube_page
+        s = self.get(pid)
+        if not s or vid not in {i["id"] for i in s["items"]}:
+            raise ValueError("Not in this list.")
+        if vid not in s.setdefault("meta", {}):
+            found = youtube_page(vid)
+            if not found:  # offline or gone: try again next time
+                return {}
+            s["meta"][vid] = found
+            self.put(s)
+        return s["meta"][vid]
 
     def save(self, pid, choice, later):
         s = self.get(pid)
@@ -409,6 +424,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, login_status("Firefox/" in self.headers.get("User-Agent", "")))
             if url.path == "/api/lists":
                 return self.send(200, self.store.lists())
+            if url.path == "/api/meta":
+                q = parse_qs(url.query)
+                return self.send(200, self.store.meta(q.get("id", [""])[0], q.get("v", [""])[0]))
             if url.path == "/api/list":
                 s = self.store.get(parse_qs(url.query).get("id", [""])[0])
                 return self.send(200, s) if s else self.send(404, {"error": "Not loaded yet."})

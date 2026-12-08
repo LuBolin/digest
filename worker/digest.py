@@ -194,6 +194,8 @@ def build_entry(url, note, work, n, added):
         "processed": now(),
         **s.model_dump(),
         "original_title": item.title,
+        "posted": item.posted,
+        "avatar": item.avatar,
         "watched": watched,  # the AI's title is in DIGEST_LANG; the page shows this one
         "moments": [m for m in moments if m["t"] in got],
     }

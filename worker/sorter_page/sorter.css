@@ -58,3 +58,5 @@ code { font-size: 13px; word-break: break-all; }
   .choices { grid-template-columns: repeat(2, 1fr); }
   .digest-link { display: none; }
 }
+.byline { display: flex; align-items: center; gap: 8px; }
+.avatar { width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--bg); }

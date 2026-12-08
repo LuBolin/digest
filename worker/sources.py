@@ -8,6 +8,7 @@ import subprocess
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from html import unescape
 from pathlib import Path
 
@@ -94,6 +95,8 @@ class Item:
     duration: float = 0
     text: str = ""  # post text or video description
     thumb: str = ""  # thumbnail URL on the platform (linked, not copied)
+    posted: str = ""  # when the author posted it, ISO 8601
+    avatar: str = ""  # the channel or author picture URL (linked, not copied)
     video: Path | None = None
     images: list = field(default_factory=list)  # local paths of post images
     transcript: list = field(default_factory=list)  # [(start_seconds, text)]
@@ -136,6 +139,22 @@ def fetch(url, work: Path, cookies_browser=None) -> Item:
         raise RuntimeError(msg) from None
 
 
+def iso(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds") if ts else ""
+
+
+def youtube_page(vid):
+    """{"posted", "avatar"} from the watch page: playlist listings have neither, and yt-dlp has no channel picture."""
+    try:
+        html = get(f"https://www.youtube.com/watch?v={vid}")
+    except OSError as e:
+        log.info("no watch page for %s: %s", vid, e)
+        return {}
+    date = re.search(r'"uploadDate":"([^"]+)"', html)
+    pic = re.search(r'"videoOwnerRenderer":\{"thumbnail":\{"thumbnails":\[\{"url":"([^"]+)"', html)
+    return {"posted": date.group(1) if date else "", "avatar": json.loads(f'"{pic.group(1)}"').replace("=s48-", "=s88-") if pic else ""}  # sharp on 2x screens
+
+
 def ytdlp_opts(work, cookies_browser):
     opts = {
         "outtmpl": str(work / "media.%(ext)s"),
@@ -159,7 +178,11 @@ def fetch_ytdlp(url, work, code, cookies_browser):
     if info.get("_type") == "playlist":  # multi-part posts: take the first part
         info = (info.get("entries") or [{}])[0]
     video = next(iter(sorted(work.glob("media.*"))), None)
+    day = info.get("upload_date") or ""  # YYYYMMDD when there is no exact time
+    page = youtube_page(info["id"]) if code in ("YT", "SHORTS") and info.get("id") else {}
     return Item(
+        posted=iso(info.get("timestamp") or info.get("release_timestamp")) or (f"{day[:4]}-{day[4:6]}-{day[6:]}" if len(day) == 8 else ""),
+        avatar=page.get("avatar", ""),
         url=url,
         source=code,
         title=info.get("title") or "",
@@ -198,6 +221,8 @@ def fetch_x(url, work, cookies_browser):
         title=text.split("\n")[0][:90],
         author=f"{t['author']['name']} (@{t['author']['screen_name']})",
         text=text,
+        posted=iso(t.get("created_timestamp")),
+        avatar=t["author"].get("avatar_url") or "",
     )
     media = t.get("media") or {}
     for i, p in enumerate((media.get("photos") or [])[:8]):
@@ -220,7 +245,7 @@ def meta(html, name):
 def fetch_web(url, work, code):
     html = get(url)
     title = meta(html, "og:title") or unescape((re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I) or [None, ""])[1]).strip()
-    item = Item(url=url, source=code, title=title, author=meta(html, "og:site_name"))
+    item = Item(url=url, source=code, title=title, author=meta(html, "og:site_name"), posted=meta(html, "article:published_time"))
     image_urls = []
     if code == "XHS":
         # Note text and images sit in the page's embedded state JSON.

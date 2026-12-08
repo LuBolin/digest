@@ -107,13 +107,27 @@ function renderSort() {
       ${item.duration ? `<span class="dur">${mmss(item.duration)}</span>` : ""}
     </a>
     <h2><a href="${url}" target="_blank" rel="noopener">${esc(item.title)}</a></h2>
-    <p class="muted">${esc(item.channel)}${cur.later.includes(item.id) ? ` · <span class="kind-skim">Seen before</span>` : ""}</p>`;
+    <p class="muted byline"><img class="avatar" id="avatar" alt="" hidden><span>${esc(item.channel)}<span id="posted"></span>${cur.later.includes(item.id) ? ` · <span class="kind-skim">Seen before</span>` : ""}</span></p>`;
   const next = queue().find((i) => i.id !== item.id);
   if (next) new Image().src = `https://i.ytimg.com/vi/${next.id}/hq720.jpg`;
+  showMeta(item.id);
+  if (next) meta(next.id);
   $("undo").disabled = !history.length;
   const goneLeft = queue().filter(gone).length;
   $("drop-gone").hidden = !goneLeft;
   $("drop-gone").textContent = `Remove ${goneLeft} unavailable`;
+}
+
+// Post date and channel picture: not in the playlist listing, so the server looks each one up once.
+const metas = {};
+function meta(vid) {
+  return (metas[vid] ||= api(`/api/meta?id=${encodeURIComponent(cur.id)}&v=${encodeURIComponent(vid)}`).catch(() => ({})));
+}
+async function showMeta(vid) {
+  const m = await meta(vid);
+  if (current()?.id !== vid) return; // moved on meanwhile
+  if (m.avatar) Object.assign($("avatar"), { src: m.avatar, hidden: false });
+  if (m.posted) $("posted").textContent = ` · ${new Date(m.posted).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}`;
 }
 
 function save() {
