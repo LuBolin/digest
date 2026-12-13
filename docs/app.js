@@ -53,6 +53,9 @@ const ICON = {
   play: svg('<path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>'),
   arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
   out: svg('<path d="M14 5h5v5M19 5l-8 8M18 14v5H5V6h5"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  spark: svg('<path d="M12 4l1.6 4.8L18.5 10l-4.9 1.4L12 16l-1.6-4.6L5.5 10l4.9-1.2z"/><path d="M18 16v4M16 18h4"/>'),
+  check: svg('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
 };
 const $ = (id) => document.getElementById(id);
 const LOCAL = "http://localhost:8790"; // the worker on your PC: groups, archive and the AI jobs go through it
@@ -161,6 +164,7 @@ function onJobs() {
 const group = (id) => state.lib.groups.find((g) => String(g.id) === String(id));
 const isArchived = (it) => !it.status && state.archived.has(it.n);
 const rowOf = (n) => state.rows.find((r) => r.n === n);
+const itemOf = (n) => rowOf(n) || state.inbox.find((i) => i.n === n); // groups can hold links still in the queue
 
 let toastTimer;
 function toast(msg, undo) {
@@ -266,27 +270,29 @@ function renderFilters() {
   // Empty filters are hidden, except the one in use, so it can be switched off.
   const btn = (key, text, n) => (n || key === "all" || state.filter === key
     ? `<button type="button" class="filter" data-filter="${key}" aria-pressed="${state.filter === key}">${text} <span>${n}</span></button>` : "");
-  let html = `<p class="eyebrow">Status</p>` + btn("all", "All", all.length) +
-    btn("pending", "Pending", count((i) => i.status === "pending" || i.status === "processing")) +
+  const route = location.hash;
+  const inGroups = route === "#/groups" || route.startsWith("#/g/");
+  let html = `<button type="button" class="sec-tab" data-tab="entries" aria-current="${!inGroups && state.filter === "all" ? "page" : "false"}">Entries <span>${all.length}</span></button>`;
+  const statuses = btn("pending", "Pending", count((i) => i.status === "pending" || i.status === "processing")) +
     btn("failed", "Failed", count((i) => i.status === "failed")) +
     btn("archived", "Archived", state.archived.size);
-  // a browser that won't let a public page reach localhost: the worker serves this page itself too
-  const elsewhere = !state.editable && document.body.classList.contains("is-owner") && matchMedia("(pointer: fine)").matches && online();
-  if (state.lib.groups.length || state.editable || elsewhere) {
-    const busy = state.jobs.suggest?.state === "running";
-    html += `<p class="eyebrow">Groups</p>` + state.lib.groups.map((g) => `<button type="button" class="filter" data-filter="g:${g.id}" data-group="${g.id}" aria-pressed="${state.filter === `g:${g.id}`}">${esc(g.name)} <span>${g.entries.filter(rowOf).length}</span></button>`).join("");
-    if (elsewhere) {
-      html += `<div class="group-actions"><a class="link-btn" href="${LOCAL}/digest/${esc(location.hash)}">Edit on this PC</a></div>`;
-    }
-    if (state.editable) {
-      html += `<div class="group-actions"><button type="button" class="link-btn" data-new-group>New group</button>` +
-        `<button type="button" class="link-btn" data-suggest ${busy ? "disabled" : ""}>${busy ? "Suggesting…" : "Suggest group"}</button></div>`;
-    }
-  }
+  if (statuses) html += `<p class="eyebrow">Status</p>` + statuses;
   const kinds = Object.keys(KIND).map((k) => btn(k, KIND[k], count((i) => i.kind === k))).join("");
   if (kinds) html += `<p class="eyebrow">Verdict</p>` + kinds;
   const used = SOURCES.filter(([code]) => all.some((i) => i.source === code));
   if (used.length) html += `<p class="eyebrow">Source</p>` + used.map(([code, name]) => btn(code, name, count((i) => i.source === code))).join("");
+  // a browser that won't let a public page reach localhost: the worker serves this page itself too
+  const elsewhere = !state.editable && document.body.classList.contains("is-owner") && matchMedia("(pointer: fine)").matches && online();
+  if (state.lib.groups.length || state.editable || elsewhere) {
+    const busy = state.jobs.suggest?.state === "running";
+    const tools = state.editable ? `<span class="sec-tools"><button type="button" class="icon-btn" data-new-group aria-label="New group" title="New group (or drop an entry here)">${ICON.plus}</button>` +
+      `<button type="button" class="icon-btn" data-suggest aria-label="${busy ? "Suggesting a group" : "Suggest a group"}" title="${busy ? "Suggesting…" : "Suggest a group"}" ${busy ? "disabled" : ""}>${ICON.spark}</button></span>` : "";
+    html += `<div class="sec-split"></div><div class="sec-head tab-head"><button type="button" class="sec-tab" data-tab="groups" aria-current="${route === "#/groups" ? "page" : "false"}" title="All groups as a board">Groups <span>${state.lib.groups.length}</span></button>${tools}</div>` +
+      state.lib.groups.map((g) => `<button type="button" class="filter" data-filter="g:${g.id}" data-group="${g.id}" aria-pressed="${state.filter === `g:${g.id}`}">${esc(g.name)} <span>${g.entries.filter(itemOf).length}</span></button>`).join("");
+    if (elsewhere) {
+      html += `<div class="group-actions"><a class="link-btn" href="${LOCAL}/digest/${esc(location.hash)}">Edit on this PC</a></div>`;
+    }
+  }
   $("filters").innerHTML = html;
 }
 
@@ -309,13 +315,17 @@ function renderLog(current) {
     $("log").innerHTML = `<p class="empty">${state.filter === "all" ? (owner ? "Nothing yet. Add a link to start." : "Nothing here yet.") : "Nothing matches."}</p>`;
     return;
   }
-  let html = state.editable ? `<div class="log-tools">${state.selecting
+  // Select sits on the first day's header line, so it costs no row of its own.
+  const tools = state.editable ? `<span class="sec-tools">${state.selecting
     ? `<button type="button" class="link-btn" data-pick-all>All</button><button type="button" class="link-btn" data-select>Done</button>`
-    : `<button type="button" class="link-btn" data-select title="Pick entries to move, archive or reprocess">Select</button>`}</div>` : "";
-  let day = "";
+    : `<button type="button" class="icon-btn" data-select aria-label="Select entries" title="Pick entries to move, archive or reprocess">${ICON.check}</button>`}</span>` : "";
+  let html = "", day = "";
   for (const it of items) {
     const d = dayLabel(it.added);
-    if (d !== day) html += `<p class="eyebrow">${esc((day = d))}</p>`;
+    if (d !== day) {
+      const label = `<p class="eyebrow">${esc((day = d))}</p>`;
+      html += html || !tools ? label : `<div class="sec-head">${label}${tools}</div>`;
+    }
     if (it.status) {
       const step = state.worker.state === "processing" && state.worker.n === it.n && state.worker.step;
       const word = { pending: "Pending", processing: step ? `${step}…` : "Processing…", failed: "Failed" }[it.status];
@@ -465,20 +475,63 @@ async function renderGroup(id) {
   box.innerHTML = html;
 }
 
+// Groups as a board: a column per group, cards are entries; drag a card to move it between groups.
+function boardCard(it, from) {
+  const word = { pending: "Pending", processing: "Processing…", failed: "Failed" }[it.status];
+  const meta = it.status ? `<span class="${it.status}">${word}</span>` : KIND[it.kind] ? `<b class="kind-${it.kind}">${KIND[it.kind]}</b>` : "";
+  const title = it.title || (it.url ? it.url.replace(/^https?:\/\/(www\.)?/, "") : `Issue #${it.n}`);
+  return `<a class="bcard" href="#/${it.status ? "q" : "e"}/${it.n}" data-n="${it.n}" data-from="${from}" draggable="${state.editable}">` +
+    `<span class="bcard-title">${esc(title)}</span><span class="row-meta"><span class="src">${esc(it.source)}</span>${meta}</span></a>`;
+}
+
+function renderBoard() {
+  const grouped = new Set(state.lib.groups.flatMap((g) => g.entries));
+  const loose = state.rows.filter((r) => !grouped.has(r.n) && !isArchived(r)).sort((a, b) => b.added.localeCompare(a.added));
+  const col = (key, name, items, empty) => `<section class="bcol" data-col="${key}"><div class="bcol-head">${name}<span>${items.length}</span></div>` +
+    `<div class="bcol-cards">${items.map((it) => boardCard(it, key)).join("") || `<p class="bcol-empty">${empty}</p>`}</div></section>`;
+  const busy = state.jobs.suggest?.state === "running";
+  let html = `<div class="entry-head board-head"><h1>Groups</h1>${state.editable
+    ? `<div class="group-tools"><button type="button" class="btn" data-new-group>New group</button><button type="button" class="link-btn" data-suggest ${busy ? "disabled" : ""}>${busy ? "Suggesting…" : "Suggest a group"}</button></div>` : ""}</div>`;
+  html += `<div class="board">` + col("none", `<span class="bcol-name">Not in a group</span>`, loose, "Everything is in a group.") +
+    state.lib.groups.map((g) => col(g.id, `<a class="bcol-name" href="#/g/${g.id}" title="Open the digest">${esc(g.name)}</a>`,
+      g.entries.map(itemOf).filter(Boolean), state.editable ? "Drop entries here." : "Empty.")).join("") +
+    (state.editable ? `<button type="button" class="bcol bcol-new" data-new-group>${ICON.plus} New group</button>` : "") + `</div>`;
+  if (state.editable) html += `<p class="hint">Drag a card to another group to move it, or onto Not in a group to take it out.</p>`;
+  $("entry").innerHTML = html;
+}
+
+// Drop a card on a column: move it there (out of the group it came from).
+async function moveCard(n, from, to) {
+  if (to === from) return;
+  const src = from === "none" ? null : group(from), dst = to === "none" ? null : group(to);
+  if (dst?.entries.includes(n)) {
+    if (src) await libPost("remove", { id: src.id, n });
+    return toast(`Already in ${dst.name}`);
+  }
+  if (dst && !(await libPost("add", { id: dst.id, entries: [n] }))) return;
+  if (src) await libPost("remove", { id: src.id, n });
+  const undo = () => (dst ? libPost("remove", { id: dst.id, n }) : Promise.resolve()).then(() => src && libPost("add", { id: src.id, entries: [n] }));
+  toast(dst ? `Moved to ${dst.name}` : `Taken out of ${src.name}`, undo);
+}
+
 function render() {
   const m = location.hash.match(/^#\/[eq]\/(\d+)/); // e: entry, q: link still waiting in the queue
   const g = location.hash.match(/^#\/g\/(\d+)/);
+  const board = location.hash === "#/groups";
   if (g) state.filter = `g:${g[1]}`;
+  else if (board && state.filter.startsWith("g:")) state.filter = "all";
   if (state.filter.startsWith("g:") && !group(state.filter.slice(2))) state.filter = "all"; // deleted
   const wide = matchMedia("(min-width: 1000px)").matches;
   const first = state.rows.find(passes);
   const n = m ? +m[1] : !g && wide && first ? first.n : null;
-  document.body.classList.toggle("view-entry", !!(m || g));
+  document.body.classList.toggle("view-entry", !!(m || g || board));
+  document.body.classList.toggle("view-board", board);
   workerStatus();
   renderFilters();
   renderLog(n);
   renderBulk();
-  if (g) renderGroup(+g[1]);
+  if (board) renderBoard();
+  else if (g) renderGroup(+g[1]);
   else if (location.hash.startsWith("#/q/")) renderPending(n);
   else renderEntry(n);
   if (m && !wide) scrollTo(0, 0);
@@ -606,11 +659,18 @@ function showDetected() {
 $("filters").addEventListener("click", (ev) => {
   if (ev.target.closest("[data-new-group]")) return newGroup();
   if (ev.target.closest("[data-suggest]")) return suggestGroup();
+  const tab = ev.target.closest("[data-tab]");
+  if (tab) {
+    if (tab.dataset.tab === "groups") { location.hash = "#/groups"; return; }
+    state.filter = "all";
+    if (location.hash === "#/" || location.hash === "") render(); else location.hash = "#/";
+    return;
+  }
   const b = ev.target.closest("[data-filter]");
   if (!b) return;
   if (b.dataset.group) { location.hash = `#/g/${b.dataset.group}`; return; }
   state.filter = b.dataset.filter;
-  if (location.hash.startsWith("#/g/")) location.hash = "#/";
+  if (location.hash.startsWith("#/g/") || location.hash === "#/groups") location.hash = "#/";
   else render();
 });
 
@@ -647,6 +707,43 @@ $("filters").addEventListener("drop", (ev) => {
   const g = group(t.dataset.group);
   if (g.entries.includes(n)) return toast(`Already in ${g.name}`);
   libPost("add", { id: g.id, entries: [n] }).then((d) => d && toast(`Added to ${g.name}`, () => libPost("remove", { id: g.id, n })));
+});
+
+// Board: drag cards between columns.
+const FROM = "application/x-digest-from";
+$("entry").addEventListener("click", (ev) => {
+  if (!$("entry").querySelector(".board")) return;
+  if (ev.target.closest("[data-new-group]")) return newGroup();
+  if (ev.target.closest("[data-suggest]")) return suggestGroup();
+});
+$("entry").addEventListener("dragstart", (ev) => {
+  const c = ev.target.closest?.(".bcard");
+  if (!c || !state.editable) return;
+  ev.dataTransfer.setData(DRAG, c.dataset.n);
+  ev.dataTransfer.setData(FROM, c.dataset.from);
+  ev.dataTransfer.effectAllowed = "move";
+  document.body.classList.add("dragging");
+});
+const colTarget = (ev) => (ev.dataTransfer.types.includes(DRAG) ? ev.target.closest?.(".bcol") : null);
+$("entry").addEventListener("dragover", (ev) => {
+  const t = colTarget(ev);
+  if (!t) return;
+  ev.preventDefault();
+  t.classList.add("drop");
+});
+$("entry").addEventListener("dragleave", (ev) => {
+  const t = ev.target.closest?.(".drop");
+  if (t && !t.contains(ev.relatedTarget)) t.classList.remove("drop");
+});
+$("entry").addEventListener("drop", (ev) => {
+  const t = colTarget(ev);
+  if (!t) return;
+  ev.preventDefault();
+  t.classList.remove("drop");
+  document.body.classList.remove("dragging");
+  const n = +ev.dataTransfer.getData(DRAG), from = ev.dataTransfer.getData(FROM) || "none";
+  if (t.dataset.newGroup !== undefined) return newGroup([n]);
+  moveCard(n, from, t.dataset.col);
 });
 
 // Select: pick entries in the list, then act on all of them from the bar at the bottom.
