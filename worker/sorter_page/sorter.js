@@ -53,6 +53,11 @@ function counts() {
   return n;
 }
 
+// Bilibili items carry their own link, cover and dates; YouTube ones are built from the id.
+const linkOf = (i) => i.url || `https://www.youtube.com/watch?v=${i.id}`;
+const thumbOf = (i) => (i.thumb ? `${i.thumb}@672w_378h_1c.jpg` : `https://i.ytimg.com/vi/${i.id}/hq720.jpg`); // @…: Bilibili's resized copy
+const day = (iso) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+
 // --- Home ---
 async function home() {
   show("home");
@@ -60,8 +65,15 @@ async function home() {
   const lists = await api("/api/lists");
   $("lists").innerHTML = lists.length
     ? lists.map((l) => `<button class="list" data-id="${esc(l.id)}" type="button"><b>${esc(l.title)}</b><span>${l.left ? `${l.left} left` : "Done"} · ${l.count}</span></button>`).join("")
-    : `<p class="empty">Paste a playlist link above, or WL for Watch Later.</p>`;
+    : `<p class="empty">Paste a YouTube playlist or Bilibili favourites link above, or load a watch later list.</p>`;
 }
+
+$("quick").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-load]");
+  if (!b) return;
+  $("load-url").value = b.dataset.load;
+  $("load-form").requestSubmit();
+});
 
 $("lists").addEventListener("click", async (ev) => {
   const b = ev.target.closest(".list");
@@ -102,18 +114,18 @@ function renderSort() {
   const n = counts(), left = queue().length + (pinned && !queue().some((i) => i.id === pinned) ? 1 : 0);
   $("list-title").textContent = cur.title;
   $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} to Digest · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
-  const url = `https://www.youtube.com/watch?v=${item.id}`;
+  const url = linkOf(item);
   $("card").innerHTML = `
     <a class="thumb" href="${url}" target="_blank" rel="noopener">
-      <img src="https://i.ytimg.com/vi/${esc(item.id)}/hq720.jpg" alt="" onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${esc(item.id)}/mqdefault.jpg'">
+      <img src="${esc(thumbOf(item))}" alt="" referrerpolicy="no-referrer"${item.thumb ? "" : ` onerror="this.onerror=null;this.src='https://i.ytimg.com/vi/${esc(item.id)}/mqdefault.jpg'"`}>
       ${item.duration ? `<span class="dur">${mmss(item.duration)}</span>` : ""}
     </a>
     <h2><a href="${url}" target="_blank" rel="noopener">${esc(item.title)}</a></h2>
-    <p class="muted byline"><img class="avatar" id="avatar" alt="" hidden><span>${esc(item.channel)}<span id="posted"></span>${cur.later.includes(item.id) ? ` · <span class="kind-skim">Seen before</span>` : ""}</span></p>`;
+    <p class="muted byline"><img class="avatar" id="avatar" alt="" referrerpolicy="no-referrer" hidden><span>${esc(item.channel)}<span id="posted"></span>${cur.later.includes(item.id) ? ` · <span class="kind-skim">Seen before</span>` : ""}</span></p>`;
   const next = queue().find((i) => i.id !== item.id);
-  if (next) new Image().src = `https://i.ytimg.com/vi/${next.id}/hq720.jpg`;
-  showMeta(item.id);
-  if (next) meta(next.id);
+  if (next) Object.assign(new Image(), { referrerPolicy: "no-referrer", src: thumbOf(next) });
+  showMeta(item);
+  if (next && !next.posted) meta(next.id);
   $("undo").disabled = !history.length;
   const goneLeft = queue().filter(gone).length;
   $("drop-gone").hidden = !goneLeft;
@@ -125,11 +137,11 @@ const metas = {};
 function meta(vid) {
   return (metas[vid] ||= api(`/api/meta?id=${encodeURIComponent(cur.id)}&v=${encodeURIComponent(vid)}`).catch(() => ({})));
 }
-async function showMeta(vid) {
-  const m = await meta(vid);
-  if (current()?.id !== vid) return; // moved on meanwhile
+async function showMeta(item) {
+  const m = item.posted || item.avatar ? item : await meta(item.id); // Bilibili lists include them
+  if (current()?.id !== item.id) return; // moved on meanwhile
   if (m.avatar) Object.assign($("avatar"), { src: m.avatar, hidden: false });
-  if (m.posted) $("posted").textContent = ` · ${new Date(m.posted).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}`;
+  $("posted").textContent = [m.posted && day(m.posted), item.added && `added ${day(item.added)}`].filter(Boolean).map((s) => ` · ${s}`).join("");
 }
 
 let toastTimer = 0;
@@ -229,7 +241,7 @@ function review() {
   const section = (choice) => {
     const items = group(choice);
     return `<section><p class="eyebrow">${LABEL[choice]} · ${items.length}</p>${items.length
-      ? `<ul>${items.map((i) => `<li><span><a href="https://www.youtube.com/watch?v=${esc(i.id)}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Unsort</button></li>`).join("")}</ul>`
+      ? `<ul>${items.map((i) => `<li><span><a href="${esc(linkOf(i))}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Unsort</button></li>`).join("")}</ul>`
       : `<p class="muted">None</p>`}</section>`;
   };
   const left = queue().length;
@@ -272,7 +284,7 @@ $("apply").addEventListener("click", async () => {
       sent++;
       if (rmExported) res.remove.push(item.id);
     }
-    if (res.export) saved = `Sent ${sent} to the Digest. List: ${download(res.items, "txt")} ${download(res.items, "json")}`;
+    if (res.export) saved = `Sent ${sent} to the Digest. Saved as <code>${esc(res.export)}</code> ${download(res.items, "txt")} ${download(res.items, "json")}`;
     let done = 0, failed = 0;
     const BATCH = 50; // REMOVE_BATCH in sorter.py: one YouTube request each
     for (let i = 0; i < res.remove.length; i += BATCH) {

@@ -181,6 +181,39 @@ import sorter  # noqa: E402
 
 assert sorter.list_id("https://www.youtube.com/watch?v=abc&list=PLx-1_y") == "PLx-1_y"
 assert sorter.list_id(" watch later ") == "WL" and sorter.list_id("WL") == "WL"
+assert sorter.list_id("https://www.bilibili.com/watchlater/#/list") == "BWL" == sorter.list_id("bwl")
+assert sorter.list_id("https://space.bilibili.com/123/favlist?fid=81173435&ftype=create") == "BF81173435"
+assert sorter.list_id("https://www.bilibili.com/medialist/detail/ml81173435") == "BF81173435" == sorter.list_id("BF81173435")
+
+import bili  # noqa: E402
+
+_calls = []
+def _fake(path, cookies, params=None, form=None):
+    _calls.append((path, params, form))
+    if path.endswith("toview/web"):
+        return {"list": [{"aid": 7, "bvid": "BV7", "title": "标题", "owner": {"name": "UP", "face": "http://i0.hdslb.com/f.jpg"},
+                          "duration": 60, "pic": "http://i1.hdslb.com/p.jpg", "pubdate": 1700000000, "add_at": 1700000100}]}
+    if path.endswith("resource/list"):
+        more = params["pn"] == 1
+        return {"info": {"title": "默认收藏夹"}, "has_more": more, "medias": [
+            {"id": params["pn"], "bvid": f"BV{params['pn']}", "title": "t", "type": 2, "upper": {}, "cover": "", "pubtime": 0, "fav_time": 0},
+            {"id": 99, "bvid": "AU", "title": "audio", "type": 12}]}
+    if form and "bad" in form.get("resources", "") + str(form.get("aid", "")):
+        raise RuntimeError("Bilibili said: nope")
+    return {}
+_real_call, bili.call = bili.call, _fake
+_real_sleep, bili.time.sleep = bili.time.sleep, lambda s: None
+w = bili.watch_later({})
+assert w["id"] == "BWL" and w["items"][0] == {"id": "BV7", "aid": 7, "title": "标题", "channel": "UP", "duration": 60,
+    "thumb": "https://i1.hdslb.com/p.jpg", "url": "https://www.bilibili.com/video/BV7", "posted": "2023-11-14T22:13:20+00:00",
+    "avatar": "https://i0.hdslb.com/f.jpg", "added": "2023-11-14T22:15:00+00:00"}
+f = bili.favourites("5", {})
+assert f["title"] == "默认收藏夹" and [i["id"] for i in f["items"]] == ["BV1", "BV2"]  # two pages, audio skipped
+_calls.clear()
+assert bili.remove("BF5", [{"id": "BV1", "aid": 1}, {"id": "BV2", "aid": 2}], {}) == (["BV1", "BV2"], []) and len(_calls) == 1
+assert bili.remove("BF5", [{"id": "BV1", "aid": 1}, {"id": "BVx", "aid": "bad"}], {}) == (["BV1"], ["BVx"])  # batch refused: one each
+assert bili.remove("BWL", [{"id": "BV7", "aid": 7}, {"id": "BVx", "aid": "bad"}], {}) == (["BV7"], ["BVx"])
+bili.call, bili.time.sleep = _real_call, _real_sleep
 try:
     sorter.list_id("../../secrets")
     raise AssertionError("list_id accepted a path")

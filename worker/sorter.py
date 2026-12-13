@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import yt_dlp
 
+import bili
 import library
 
 PORT = 8790
@@ -48,16 +49,29 @@ login = {"state": "idle", "message": ""}
 log = logging.getLogger("digest.sorter")
 
 
+def cookie_file():
+    """The cookies.txt to use: COOKIES_FILE, else the sorter's own copy (written by Log in, or copied from Firefox)."""
+    if os.environ.get("COOKIES_FILE"):
+        return os.environ["COOKIES_FILE"]
+    if login_source() == "firefox":
+        sync_firefox()  # a fresh copy each time: Firefox keeps renewing its login as you browse
+    return str(DIR / "cookies.txt") if (DIR / "cookies.txt").exists() else None
+
+
+def bili_cookies():
+    path = cookie_file()
+    cookies = bili.cookies_from(path) if path else {}
+    if "SESSDATA" not in cookies:
+        raise RuntimeError(f"This list {bili.HINT}.")
+    return cookies
+
+
 def ydl():
     opts = {"quiet": True, "no_warnings": True, "skip_download": True, "extract_flat": "in_playlist",
             "js_runtimes": {"node": {}}}
-    if os.environ.get("COOKIES_FILE"):
-        opts["cookiefile"] = os.environ["COOKIES_FILE"]
-    else:
-        if login_source() == "firefox":
-            sync_firefox()  # a fresh copy each time: Firefox keeps renewing its login as you browse
-        if (DIR / "cookies.txt").exists():  # written by the Log in button
-            opts["cookiefile"] = str(DIR / "cookies.txt")
+    path = cookie_file()
+    if path:
+        opts["cookiefile"] = path
     if "cookiefile" not in opts and os.environ.get("COOKIES_BROWSER"):
         opts["cookiesfrombrowser"] = (os.environ["COOKIES_BROWSER"],)
     return yt_dlp.YoutubeDL(opts)
@@ -67,13 +81,21 @@ def list_id(text):
     text = text.strip()
     if text.lower() in ("wl", "watch later", "watchlater"):
         return "WL"
-    m = re.search(r"[?&]list=([\w-]+)", text) or re.fullmatch(r"(PL[\w-]+|WL|LL)", text)
+    if text.lower() in ("bwl", "bilibili watch later") or re.search(r"bilibili\.com/watchlater", text):
+        return bili.WATCH_LATER
+    fav = re.search(r"bilibili\.com/(?:\d+/favlist\S*?[?&]fid=|medialist/detail/ml|list/ml)(\d+)", text)
+    if fav:
+        return f"BF{fav[1]}"
+    m = re.search(r"[?&]list=([\w-]+)", text) or re.fullmatch(r"(PL[\w-]+|WL|LL|BWL|BF\d+)", text)
     if not m:
-        raise ValueError("Paste a YouTube playlist link, or WL for Watch Later.")
+        raise ValueError("Paste a YouTube playlist or Bilibili favourites link, WL for YouTube Watch later, or BWL for Bilibili's.")
     return m[1]
 
 
 def fetch_playlist(pid):
+    if bili.is_bili(pid):
+        cookies = bili_cookies()
+        return bili.watch_later(cookies) if pid == bili.WATCH_LATER else bili.favourites(pid[2:], cookies)
     try:
         with ydl() as y:
             info = y.extract_info(f"https://www.youtube.com/playlist?list={pid}", download=False)
@@ -85,6 +107,10 @@ def fetch_playlist(pid):
     items = [{"id": e["id"], "title": e.get("title") or e["id"], "channel": e.get("channel") or e.get("uploader") or "",
               "duration": e.get("duration")} for e in info.get("entries") or [] if e and e.get("id")]
     return {"id": pid, "title": "Watch later" if pid == "WL" else info.get("title") or pid, "items": items}
+
+
+def video_url(item):
+    return item.get("url") or f"https://www.youtube.com/watch?v={item['id']}"  # Bilibili items carry their own
 
 
 def oembed_title(vid):
@@ -166,8 +192,8 @@ def firefox_cookies():
         con = sqlite3.connect(Path(tmp) / "c.sqlite")
         try:
             ms = con.execute("PRAGMA user_version").fetchone()[0] >= 16  # Firefox 142+ stores expiry in milliseconds
-            rows = con.execute("SELECT host, path, isSecure, expiry, name, value FROM moz_cookies "
-                               "WHERE NOT INSTR(originAttributes, 'userContextId=') AND (host LIKE '%youtube.com' OR host LIKE '%google.com')").fetchall()
+            rows = con.execute("SELECT host, path, isSecure, expiry, name, value FROM moz_cookies WHERE NOT INSTR(originAttributes, 'userContextId=') "
+                               "AND (host LIKE '%youtube.com' OR host LIKE '%google.com' OR host LIKE '%bilibili.com')").fetchall()
         finally:
             con.close()
     return [{"domain": h, "path": p, "secure": bool(sec), "expires": (e or 0) / (1000 if ms else 1), "name": n, "value": v}
@@ -175,13 +201,14 @@ def firefox_cookies():
 
 
 def sync_firefox():
-    """Copy Firefox's YouTube login to cookies.txt. True if it has one."""
+    """Copy Firefox's YouTube and Bilibili logins to cookies.txt. True if it has one."""
     try:
         cookies = firefox_cookies()
     except (RuntimeError, OSError, sqlite3.Error) as e:
         log.warning("Couldn't read Firefox's cookies: %s", e)
         return False
-    if not any(c["name"] == "LOGIN_INFO" and c["domain"].endswith("youtube.com") for c in cookies):
+    if not any((c["name"] == "LOGIN_INFO" and c["domain"].endswith("youtube.com")) or
+               (c["name"] == "SESSDATA" and c["domain"].endswith("bilibili.com")) for c in cookies):
         return False
     write_cookies(cookies, DIR / "cookies.txt")
     return True
@@ -314,7 +341,8 @@ class Store:
         ids = {i["id"] for i in fresh["items"]}
         fresh["choice"] = {k: v for k, v in old["choice"].items() if k in ids}  # kept videos stay sorted
         fresh["later"] = [k for k in old["later"] if k in ids]
-        fresh["titles"] = original_titles([i["id"] for i in fresh["items"]], old.get("titles", {}))  # saved: later loads look up new videos only
+        # YouTube listings show translated titles; Bilibili's are the originals already
+        fresh["titles"] = {} if bili.is_bili(fresh["id"]) else original_titles([i["id"] for i in fresh["items"]], old.get("titles", {}))  # saved: later loads look up new videos only
         for i in fresh["items"]:
             i["title"] = fresh["titles"].get(i["id"], i["title"])
         fresh["meta"] = {k: v for k, v in old.get("meta", {}).items() if k in ids}
@@ -349,7 +377,7 @@ class Store:
         (self.dir / "backups").mkdir(exist_ok=True)
         backup = self.dir / "backups" / f"{s['id']}_{stamp}.json"
         backup.write_text(json.dumps(s, ensure_ascii=False, indent=1), encoding="utf-8")
-        exported = [{**i, "url": f"https://www.youtube.com/watch?v={i['id']}"} for i in s["items"] if s["choice"].get(i["id"]) == "export"]
+        exported = [{**i, "url": video_url(i)} for i in s["items"] if s["choice"].get(i["id"]) == "export"]
         export = None
         if exported:
             (self.dir / "exports").mkdir(exist_ok=True)
@@ -489,12 +517,17 @@ class Handler(BaseHTTPRequestHandler):
                 item = next((i for i in s["items"] if i["id"] == body["video"] and s["choice"].get(i["id"]) == "export"), None)
                 if not item or "link" not in self.actions:
                     raise ValueError("Not marked for the Digest, or the worker isn't running.")
-                res = self.actions["link"]({"url": f"https://www.youtube.com/watch?v={item['id']}", "title": item["title"]})
+                res = self.actions["link"]({"url": video_url(item), "title": item["title"]})
                 self.store.sent(body["id"], item["id"], bool(body.get("removeExported")))
                 return self.send(200, res)
             if path == "/api/remove":
                 videos = [str(v) for v in body["videos"]][:REMOVE_BATCH]
-                removed, failed = remove_batch(list_id(body["id"]), videos)
+                pid = list_id(body["id"])
+                if bili.is_bili(pid):
+                    byid = {i["id"]: i for i in self.store.get(pid)["items"]}
+                    removed, failed = bili.remove(pid, [byid[v] for v in videos if v in byid], bili_cookies())
+                else:
+                    removed, failed = remove_batch(pid, videos)
                 self.store.removed(body["id"], removed)  # failed ones stay marked Remove for the next Apply
                 log.info("Sorter removed %d from %s%s", len(removed), body["id"], f", {len(failed)} failed: {failed}" if failed else "")
                 return self.send(200, {"removed": removed, "failed": failed})

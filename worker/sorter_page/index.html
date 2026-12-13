@@ -14,7 +14,7 @@
 <header class="top">
   <a class="brand" href="/">Sorter</a>
   <form id="load-form" class="load-form">
-    <input id="load-url" type="text" placeholder="Playlist link, or WL for Watch Later" aria-label="Playlist" required>
+    <input id="load-url" type="text" placeholder="YouTube playlist or Bilibili favourites link" aria-label="Playlist" required>
     <button class="btn">Load</button>
   </form>
   <span class="login"><span id="login-status" class="muted" role="status"></span><button id="login" class="btn-ghost" type="button">Log in to YouTube</button></span>
@@ -28,6 +28,7 @@
   <section id="home">
     <p class="eyebrow">Playlists</p>
     <div id="lists" class="lists"></div>
+    <p id="quick" class="quick">Load: <button class="link-btn" type="button" data-load="WL">YouTube watch later</button> <button class="link-btn" type="button" data-load="BWL">Bilibili watch later</button></p>
   </section>
 
   <section id="sort" hidden>
@@ -35,7 +36,7 @@
       <h1 id="list-title" class="display"></h1>
       <p id="counts" class="counts"></p>
       <button id="drop-gone" class="btn-ghost drop-gone" type="button" hidden></button>
-      <button id="sync" class="btn-ghost" type="button" title="Load this playlist from YouTube again">Sync</button>
+      <button id="sync" class="btn-ghost" type="button" title="Load this list again">Sync</button>
       <button id="to-review" class="btn-ghost" type="button">Review</button>
     </div>
     <article id="card" class="card"></article>
