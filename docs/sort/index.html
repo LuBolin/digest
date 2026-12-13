@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sort</title>
+<meta name="theme-color" content="#211f1c">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<style>
+  .note { width: min(100% - 2rem, 36rem); margin: 10vh auto; padding: 24px 28px; border: 1px solid var(--border); border-radius: 1.25rem; background: var(--surface); }
+  .note h1 { margin: 0 0 8px; font: 30px/1.2 var(--display); color: var(--accent); }
+  .note p { margin: 0 0 16px; }
+</style>
+</head>
+<body>
+<!-- Sort needs the worker on your PC (your YouTube login, yt-dlp), so this page only hands over to it. -->
+<main class="note">
+  <h1>Sort</h1>
+  <p id="msg">Looking for the worker on this PC…</p>
+  <p><a class="btn" href="http://localhost:8790/sort/">Open Sort on this PC</a></p>
+  <p class="muted"><a href="../">Digest</a> · <a href="../shelf/">Shelf</a></p>
+</main>
+<script>
+  fetch("http://localhost:8790/api/lib/status", { signal: AbortSignal.timeout(2500) })
+    .then((r) => { if (r.ok) location.replace("http://localhost:8790/sort/" + location.hash); else throw 0; })
+    .catch(() => { document.getElementById("msg").textContent = "Sort runs on your PC. If this is your PC, start the worker, then press the button."; });
+</script>
+</body>
+</html>

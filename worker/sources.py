@@ -104,19 +104,34 @@ class Item:
 
 def title_of(url, cookies_browser=None):
     """The video or post title, for the issue; "" when it can't be read."""
+    return peek(url, cookies_browser)["title"]
+
+
+def peek(url, cookies_browser=None):
+    """{"title", "author", "duration", "thumb"} without downloading anything; empty values for what can't be read."""
+    out = {"title": "", "author": "", "duration": 0, "thumb": ""}
     try:
         code = detect(url)
         if code == "X":
             tid = re.search(r"/status/(\d+)", url).group(1)
-            return (json.loads(get(f"https://api.fxtwitter.com/status/{tid}"))["tweet"].get("text") or "").split("\n")[0][:120]
+            t = json.loads(get(f"https://api.fxtwitter.com/status/{tid}"))["tweet"]
+            media = t.get("media") or {}
+            first = (media.get("videos") or [{}])[0]
+            return {**out, "title": (t.get("text") or "").split("\n")[0][:120], "author": t["author"]["name"],
+                    "duration": first.get("duration") or 0,
+                    "thumb": first.get("thumbnail_url") or ((media.get("photos") or [{}])[0].get("url") or "")}
         if code != "WEB":
             with yt_dlp.YoutubeDL(ytdlp_opts(Path("."), cookies_browser)) as ydl:
-                return (ydl.extract_info(url, download=False, process=False) or {}).get("title") or ""
-        html = get(url)
-        return meta(html, "og:title") or unescape((re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I) or [None, ""])[1]).strip()
+                info = ydl.extract_info(url, download=False, process=False) or {}
+            return {**out, "title": info.get("title") or "", "author": info.get("uploader") or info.get("channel") or "",
+                    "duration": info.get("duration") or 0, "thumb": info.get("thumbnail") or ""}
+        html = get(url, limit=512_000)  # the head is enough
+        title = meta(html, "og:title") or unescape((re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I) or [None, ""])[1]).strip()
+        image = meta(html, "og:image")
+        return {**out, "title": title, "author": meta(html, "og:site_name"), "thumb": urllib.parse.urljoin(url, image) if image else ""}
     except Exception as e:  # the link still works as the title
         log.info("no title for %s: %s", url, e)
-        return ""
+        return out
 
 
 def fetch(url, work: Path, cookies_browser=None) -> Item:
@@ -197,10 +212,11 @@ def fetch_ytdlp(url, work, code, cookies_browser):
 SSL = ssl.create_default_context(cafile=certifi.where())  # this Python's own store lacks some roots
 
 
-def get(url, binary=False):
+def get(url, binary=False, limit=-1):
+    """limit: read at most this many bytes, e.g. a page's <head> for its title and preview image."""
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en,zh;q=0.8"})
     with urllib.request.urlopen(req, timeout=30, context=SSL) as r:
-        data = r.read()
+        data = r.read(limit)
     return data if binary else data.decode("utf-8", "replace")
 
 

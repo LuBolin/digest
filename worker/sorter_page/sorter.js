@@ -1,7 +1,7 @@
-// Playlist sorter page. Talks only to the local server in worker/sorter.py.
+// Sort page. Talks only to the local server in worker/sorter.py.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const LABEL = { remove: "Remove", keep: "Keep", export: "To Digest" };
+const LABEL = { remove: "Remove", keep: "Keep", export: "To Digest", shelf: "To Shelf" };
 let cur = null;        // the playlist: {id, title, items, choice, later}
 let history = [];      // for Undo
 let pinned = null;     // the video Undo brought back, shown before the queue
@@ -48,7 +48,7 @@ function current() {
 }
 
 function counts() {
-  const n = { remove: 0, keep: 0, export: 0 };
+  const n = { remove: 0, keep: 0, export: 0, shelf: 0 };
   for (const c of Object.values(cur.choice)) n[c]++;
   return n;
 }
@@ -113,7 +113,7 @@ function renderSort() {
   show("sort");
   const n = counts(), left = queue().length + (pinned && !queue().some((i) => i.id === pinned) ? 1 : 0);
   $("list-title").textContent = cur.title;
-  $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} to Digest · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
+  $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} to Digest · ${n.shelf} to Shelf · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
   const url = linkOf(item);
   $("card").innerHTML = `
     <a class="thumb" href="${url}" target="_blank" rel="noopener">
@@ -224,7 +224,7 @@ $("back-sort").addEventListener("click", () => (current() ? renderSort() : null)
 document.addEventListener("keydown", (ev) => {
   if (ev.target.closest?.("input, textarea") || ev.altKey || ev.metaKey) return;
   if (!$("sort").hidden && !ev.ctrlKey) {
-    const choice = { 1: "remove", 2: "keep", 3: "export", 4: "later" }[ev.key];
+    const choice = { 1: "remove", 2: "keep", 3: "export", 4: "shelf", 5: "later" }[ev.key];
     if (choice) return decide(choice);
   }
   if ((ev.key === "z" || ev.key === "Z") && (!$("sort").hidden || ev.ctrlKey)) {
@@ -245,19 +245,23 @@ function review() {
       : `<p class="muted">None</p>`}</section>`;
   };
   const left = queue().length;
-  $("review-lists").innerHTML = section("remove") + section("export") +
+  $("review-lists").innerHTML = section("export") + section("shelf") + section("remove") +
     `<p class="muted">${group("keep").length} kept${left ? ` · ${left} not sorted yet` : ""}</p>`;
   updateApply();
 }
 
+// Three buttons, each on its own: send now, think about the rest later. Nothing leaves before one is pressed.
 function updateApply() {
-  const n = counts(), rm = n.remove + ($("remove-exported").checked ? n.export : 0);
-  const parts = [rm && `Remove ${rm} video${rm > 1 ? "s" : ""}`, n.export && `send ${n.export} to the Digest`].filter(Boolean);
-  $("apply").textContent = parts.length ? parts.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Nothing to apply";
-  $("apply").disabled = !parts.length;
+  const n = counts(), plural = (k) => (k === 1 ? "video" : "videos");
+  const set = (id, k, text) => Object.assign($(id), { textContent: k ? text : $(id).dataset.none, disabled: !k });
+  $("send-digest").dataset.none = "Nothing for the Digest";
+  $("send-shelf").dataset.none = "Nothing for the Shelf";
+  $("apply").dataset.none = "Nothing to remove";
+  set("send-digest", n.export, `Send ${n.export} to the Digest`);
+  set("send-shelf", n.shelf, `Send ${n.shelf} to the Shelf`);
+  set("apply", n.remove, `Remove ${n.remove} ${plural(n.remove)} from ${cur.title}`);
 }
 
-$("remove-exported").addEventListener("change", updateApply);
 $("review-lists").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-undo]");
   if (!b) return;
@@ -266,31 +270,51 @@ $("review-lists").addEventListener("click", (ev) => {
   review();
 });
 
-$("apply").addEventListener("click", async () => {
-  const n = counts(), rm = n.remove + ($("remove-exported").checked ? n.export : 0);
-  if (rm && !confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}? The list is backed up first, but YouTube has no undo.`)) return;
-  const status = $("apply-status");
-  $("apply").disabled = true;
+// One button's work: buttons off meanwhile; afterwards the list is read again and the review redrawn.
+async function run(work) {
+  const buttons = document.querySelectorAll(".apply-buttons button");
+  for (const b of buttons) b.disabled = true;
   showError("");
-  let saved = ""; // the export stays offered even if a removal fails
   try {
     await saving;
-    const res = await api("/api/apply", { id: cur.id, removeExported: $("remove-exported").checked });
-    const rmExported = $("remove-exported").checked;
-    if (res.items.length) { // into the browser's downloads first, before anything is sent or removed
-      const txt = download(res.items, "txt");
-      $("apply-status").innerHTML = txt;
-      $("apply-status").querySelector("a").click();
-      saved = `Downloaded ${res.items.length} links ${txt} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export)}</code>)</span>`;
-    }
-    let sent = 0;
-    for (const item of res.items) { // each is marked only once its issue exists: a stop midway re-sends the rest next time
-      status.textContent = `Sending ${sent + 1} of ${res.items.length} to the Digest…`;
-      await api("/api/send", { id: cur.id, video: item.id, removeExported: rmExported });
-      sent++;
-      if (rmExported) res.remove.push(item.id);
-    }
-    if (sent) saved = `Sent ${sent} to the Digest. ${saved}`;
+    $("apply-status").innerHTML = await work($("apply-status"));
+  } catch (e) {
+    showError(e.message);
+    $("apply-status").innerHTML = `Stopped. Sorting is saved; press the button again to retry. ${$("apply-status").dataset.saved || ""}`;
+  }
+  $("apply-status").dataset.saved = "";
+  cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`).catch(() => cur);
+  review();
+}
+
+$("send-digest").addEventListener("click", () => run(async (status) => {
+  const mark = $("remove-exported").checked;
+  const res = await api("/api/apply", { id: cur.id }); // backs the list up and writes the export file
+  const txt = download(res.items, "txt"); // into the browser's downloads first, before anything is sent
+  status.innerHTML = txt;
+  status.querySelector("a").click();
+  status.dataset.saved = `Downloaded ${res.items.length} links ${txt} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export)}</code>)</span>`;
+  let sent = 0;
+  for (const item of res.items) { // each is marked only once its issue exists: a stop midway re-sends the rest next time
+    status.textContent = `Sending ${sent + 1} of ${res.items.length} to the Digest…`;
+    await api("/api/send", { id: cur.id, video: item.id, removeExported: mark });
+    sent++;
+  }
+  return `Sent ${sent} to the Digest${mark ? ", marked Remove" : ""}. ${status.dataset.saved}`;
+}));
+
+$("send-shelf").addEventListener("click", () => run(async (status) => {
+  status.textContent = `Putting ${counts().shelf} on the Shelf…`; // thumbnails are copied, so a few seconds
+  const r = await api("/api/send-shelf", { id: cur.id, removeSent: $("remove-exported").checked });
+  return [`Put ${r.added.length} on the Shelf${$("remove-exported").checked ? ", marked Remove" : ""}.`,
+    r.dup.length && `${r.dup.length} were there already.`, `<a href="/digest/shelf/">Open the Shelf</a>`].filter(Boolean).join(" ");
+}));
+
+$("apply").addEventListener("click", () => {
+  const rm = counts().remove;
+  if (!confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}? The list is backed up first, but YouTube has no undo.`)) return;
+  run(async (status) => {
+    const res = await api("/api/apply", { id: cur.id }); // the backup
     let done = 0, failed = 0;
     const BATCH = 50; // REMOVE_BATCH in sorter.py: one YouTube request each
     for (let i = 0; i < res.remove.length; i += BATCH) {
@@ -301,14 +325,8 @@ $("apply").addEventListener("click", async () => {
       failed += r.failed.length;
       if (i + BATCH < res.remove.length) await new Promise((r) => setTimeout(r, 1000)); // a pause between requests
     }
-    cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`);
-    status.innerHTML = [done && `Removed ${done}.`, failed && `<span class="c-remove">${failed} couldn't be removed; they stay marked Remove, so Apply tries again.</span>`, saved, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
-  } catch (e) {
-    showError(e.message);
-    status.innerHTML = `Stopped. Sorting is saved; press the button again to retry. ${saved}`;
-    cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`).catch(() => cur);
-  }
-  review();
+    return [done && `Removed ${done}.`, failed && `<span class="c-remove">${failed} couldn't be removed; they stay marked Remove, so pressing Remove tries again.</span>`, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
+  });
 });
 
 function download(items, ext) {

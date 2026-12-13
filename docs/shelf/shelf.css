@@ -1,0 +1,59 @@
+/* Shelf page: a pannable space; colours, type, header and buttons come from ../style.css */
+html, body { height: 100%; overflow: hidden; }
+.top { position: relative; z-index: 5; }
+#where:empty { display: none; }
+
+/* The space fills the window behind the header; the world inside it is moved and scaled by shelf.js */
+.space { position: fixed; inset: 0; overflow: hidden; touch-action: none; cursor: grab; user-select: none;
+  background: radial-gradient(circle, rgba(232, 223, 210, .07) 1px, transparent 1.5px) 0 0 / 28px 28px, var(--bg); }
+.space:active { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+
+.circle { position: absolute; width: 0; height: 0; }
+.ring { position: absolute; transform: translate(-50%, -50%); border: 2px solid var(--border); border-radius: 50%; background: rgba(42, 39, 35, .72); }
+.circle.loose .ring { border-style: dashed; background: rgba(42, 39, 35, .4); }
+.circle.drop .ring { border-color: var(--accent); background: rgba(183, 134, 96, .12); }
+/* Group names stay about the same size on screen when zoomed out (--lk is the zoom, at most 1) */
+.circle-name { position: absolute; left: 0; transform: translate(-50%, -115%); white-space: nowrap; padding: 4px 16px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--accent); font: calc(26px / var(--lk, 1))/1.2 var(--display); cursor: pointer; }
+.circle-name span { color: var(--muted); font: calc(14px / var(--lk, 1)) var(--body); }
+.circle-name[aria-pressed="true"] { border-color: var(--accent); }
+.circle-empty { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 180px; margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
+
+.bubble { position: absolute; width: 132px; transform: translate(-50%, -48px); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; }
+.bubble-pic { display: flex; align-items: center; justify-content: center; width: 96px; height: 96px; border: 3px solid var(--frame); border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); transition: transform .12s, border-color .12s; }
+.bubble-pic img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.bubble:hover .bubble-pic { transform: scale(1.06); border-color: var(--primary); }
+.bubble[aria-pressed="true"] .bubble-pic { border-color: var(--accent); }
+.bubble-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; font-weight: 700; line-height: 1.3; text-align: center; overflow-wrap: anywhere; text-shadow: 0 1px 3px var(--bg); }
+.space.far .bubble-title { visibility: hidden; } /* zoomed out: thumbnails and group names only */
+.bubble.dragging { z-index: 10; pointer-events: none; opacity: .9; }
+.bubble.dragging .bubble-pic { transform: scale(1.1); border-color: var(--accent); }
+
+.space-tools { position: fixed; right: 18px; bottom: 22px; z-index: 6; display: flex; gap: 6px; }
+.space-tools .btn-ghost { background: var(--surface); min-width: 40px; justify-content: center; font-size: 16px; }
+.space-tools .zoom-level { min-width: 64px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.space-notes { position: fixed; left: 18px; top: 84px; z-index: 6; max-width: min(60ch, 70vw); margin: 0; font-size: 13px; color: var(--muted); }
+.space-notes:empty { display: none; }
+
+/* What you picked: a card in the corner */
+.spanel { position: fixed; left: 18px; bottom: 22px; z-index: 6; width: min(340px, calc(100vw - 36px)); max-height: calc(100vh - 140px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+.spanel-x { position: absolute; top: 4px; right: 8px; min-height: 36px; font-size: 22px; color: var(--muted); }
+.spanel-pic { display: block; aspect-ratio: 16 / 9; border-radius: .6rem; overflow: hidden; background: var(--bg); }
+.spanel-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.spanel-title { color: var(--text); font-weight: 700; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; }
+.spanel-title:hover { text-decoration: underline; }
+.spanel-name { margin: 0; padding-right: 28px; font: 26px/1.2 var(--display); color: var(--accent); }
+.spanel p { margin: 0; }
+.spanel-meta { font-size: 13px; }
+.spanel-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.spanel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
+.danger { color: var(--danger); }
+
+@media (max-width: 999px) {
+  body.is-owner #add-form { display: flex !important; order: 3; flex-basis: 100%; } /* the Digest page uses its + button instead */
+  .space-notes { top: auto; bottom: 76px; }
+  .spanel { bottom: 76px; }
+  .space-tools { right: 12px; bottom: 16px; }
+}

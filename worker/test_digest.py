@@ -404,4 +404,72 @@ with tempfile.TemporaryDirectory() as tmp:  # frames wait for the shot to finish
     assert abs(sources.settle(v, 0.5) - 2.5) < 0.3, sources.settle(v, 0.5)  # just before the cut
     assert sources.settle(v, 3.5) == 3.5  # no cut ahead: unchanged
 
+import shelf  # noqa: E402
+
+with tempfile.TemporaryDirectory() as tmp:  # Shelf: add, dedupe, groups, remove and Undo; no network
+    shelf.DATA, shelf.THUMBS = Path(tmp) / "shelf.json", Path(tmp) / "thumbs"
+    library.schedule_push = lambda: None
+    peeked, fetched = [], []
+    _peek, _resolve, _save = sources.peek, sources.resolve, shelf.save_thumb
+    sources.peek = lambda url: peeked.append(url) or {"title": "Peeked", "author": "Chan", "duration": 61, "thumb": "http://i0.hdslb.com/x.jpg"}
+    sources.resolve = lambda url: url
+    shelf.save_thumb = lambda url, path: fetched.append(url) or True
+    r = shelf.add([{"url": "https://youtu.be/abcdefghijk", "title": "Known", "duration": 30},
+                   {"url": "https://www.bilibili.com/video/BV1xx411c7mD", "title": ""}])
+    assert r == {"added": [1, 2], "dup": []} and peeked == ["https://www.bilibili.com/video/BV1xx411c7mD"]  # a title given: no lookup
+    assert sorted(fetched) == ["https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg", "https://i0.hdslb.com/x.jpg@320w_180h_1c.jpg"]
+    a, b = shelf.read()["items"]
+    assert (a["key"], a["title"], a["duration"], a["source"]) == ("YT:abcdefghijk", "Known", 30, "YT") and b["author"] == "Chan"
+    assert shelf.add([{"url": "https://www.youtube.com/watch?v=abcdefghijk&t=5s"}]) == {"added": [], "dup": [1]}  # same video
+    assert shelf.post("link", {"url": "https://youtu.be/abcdefghijk"})["dup"] == 1  # the page hears at once
+    shelf.post("link", {"url": "https://x.com/a/status/123"})  # new: looked up in the background
+    import time
+    for _ in range(50):
+        if not shelf.adding:
+            break
+        time.sleep(0.05)
+    assert shelf.read()["items"][-1]["key"] == "X:123" and shelf.read()["items"][-1]["title"] == "Peeked" and not shelf.state()["adding"]
+    for bad in ({"url": "javascript:alert(1)"}, {"url": ""}):
+        try:
+            shelf.add([bad])
+            raise AssertionError(f"took {bad}")
+        except ValueError:
+            pass
+    shelf.post("create", {"name": "Cool games", "items": [1, 99]})
+    shelf.post("add", {"id": 1, "items": [2, 2]})
+    shelf.post("remove", {"id": 1, "items": [1]})
+    assert shelf.read()["groups"] == [{"id": 1, "name": "Cool games", "items": [2]}]
+    shelf.post("place", {"id": 1, "x": 10.4, "y": -3})
+    shelf.post("place", {"id": "loose", "x": 0, "y": 0})
+    assert shelf.read()["places"] == {"1": [10, -3], "loose": [0, 0]}
+    for bad in ({"id": 1, "x": "1", "y": 0}, {"id": 1, "x": float("inf"), "y": 0}, {"id": 9, "x": 0, "y": 0}):
+        try:
+            shelf.post("place", bad)
+            raise AssertionError(f"placed {bad}")
+        except ValueError:
+            pass
+    shelf.post("create", {"name": "Tmp", "x": 5, "y": 6})
+    assert shelf.read()["places"]["2"] == [5, 6]
+    shelf.post("delete", {"id": 2})
+    assert "2" not in shelf.read()["places"]
+    shelf.post("trash", {"ids": [2], "on": True})
+    assert shelf.read()["items"][1]["gone"] and shelf.read()["groups"][0]["items"] == [2]  # Undo keeps its groups
+    shelf.post("trash", {"ids": [2], "on": False})
+    assert "gone" not in shelf.read()["items"][1]
+    shelf.post("trash", {"ids": [2], "on": True})
+    assert shelf.add([{"url": "https://www.bilibili.com/video/BV1xx411c7mD"}])["added"] == [2]  # added again: same card back
+    assert shelf.thumb_source("WEB:x", "//img.example/a.png") == "https://img.example/a.png" and shelf.thumb_source("WEB:x", "ftp://a") == ""
+    sources.peek, sources.resolve, shelf.save_thumb = _peek, _resolve, _save
+
+    store = sorter.Store(tmp)  # Sort's Shelf pick: everything the Shelf needs comes from the listing
+    sorter.fetch_playlist = lambda pid: {"id": pid, "title": "T", "items": [{"id": "abcdefghijk", "title": "V", "channel": "C", "duration": 9}]}
+    sorter.oembed_title = lambda vid: None
+    store.load("WL")
+    store.save("WL", {"abcdefghijk": "shelf"}, [])
+    assert sorter.shelf_link(store.get("WL")["items"][0]) == {"url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "V", "author": "C", "duration": 9, "thumb": ""}
+    store.sent("WL", "abcdefghijk", remove=True)  # an export call: not a Shelf pick, unchanged
+    assert store.get("WL")["choice"]["abcdefghijk"] == "shelf"
+    store.sent("WL", "abcdefghijk", remove=True, choice="shelf")
+    assert store.get("WL")["choice"]["abcdefghijk"] == "remove"
+
 print("all tests passed")

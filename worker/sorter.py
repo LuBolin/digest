@@ -1,7 +1,8 @@
-"""Playlist sorter: a page on this PC for sorting a YouTube playlist into Remove / Keep / Export / Later.
+"""Sort: a page on this PC for sorting a YouTube or Bilibili list into Remove / Keep / Digest / Shelf / Later.
 
-The worker serves it at http://localhost:8790. To run it alone: python worker/sorter.py
-Sorting is saved as you go. Nothing changes on YouTube until you press Remove on the review screen;
+The worker serves it at http://localhost:8790/sort/. To run it alone: python worker/sorter.py
+Sorting is saved as you go. Nothing leaves until you press a button on the review screen: Send to the Digest,
+Send to the Shelf, or Remove (which changes the playlist);
 the list is backed up first. Watch Later, private playlists and removing need your YouTube login:
 the page's Log in button, or COOKIES_FILE / COOKIES_BROWSER in the settings file.
 """
@@ -28,14 +29,16 @@ import yt_dlp
 
 import bili
 import library
+import shelf
 
 PORT = 8790
 PAGE = Path(__file__).parent / "sorter_page"
-FILES = {"/": PAGE / "index.html", "/sorter.js": PAGE / "sorter.js", "/sorter.css": PAGE / "sorter.css",
-         "/style.css": Path(__file__).resolve().parent.parent / "docs" / "style.css"}
+FILES = {"/sort/": PAGE / "index.html", "/sort/sorter.js": PAGE / "sorter.js", "/sort/sorter.css": PAGE / "sorter.css",
+         "/sort/style.css": Path(__file__).resolve().parent.parent / "docs" / "style.css"}
+MOVED = {"/": "/sort/", "/sort": "/sort/", "/digest": "/digest/", "/shelf": "/digest/shelf/", "/shelf/": "/digest/shelf/"}
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml",
          ".jpg": "image/jpeg", ".png": "image/png", ".webmanifest": "application/manifest+json"}
-CHOICES = {"remove", "keep", "export"}
+CHOICES = {"remove", "keep", "export", "shelf"}  # export: to the Digest
 LOGIN_HINT = "needs your YouTube login: press Log in at the top"
 LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/"
 BROWSERS = [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -111,6 +114,12 @@ def fetch_playlist(pid):
 
 def video_url(item):
     return item.get("url") or f"https://www.youtube.com/watch?v={item['id']}"  # Bilibili items carry their own
+
+
+def shelf_link(item):
+    """What the Shelf needs, from the listing: no lookups. YouTube's thumbnail comes from the id."""
+    return {"url": video_url(item), "title": item["title"], "author": item.get("channel", ""),
+            "duration": item.get("duration") or 0, "thumb": item.get("thumb", "")}
 
 
 def oembed_title(vid):
@@ -389,10 +398,10 @@ class Store:
                 "backup": str(backup), "export": str(export) if export else None,
                 "items": exported}
 
-    def sent(self, pid, video_id, remove):
-        """One exported video is in the Digest queue: never sent again; removed with the rest if asked."""
+    def sent(self, pid, video_id, remove, choice="export"):
+        """One video is in the Digest queue or on the Shelf: never sent again; marked Remove if asked."""
         s = self.get(pid)
-        if s["choice"].get(video_id) == "export":
+        if s["choice"].get(video_id) == choice:
             s["choice"][video_id] = "remove" if remove else "keep"
             self.put(s)
 
@@ -427,7 +436,7 @@ class Handler(BaseHTTPRequestHandler):
         """The Digest page's origin when it is the caller, for the library API only."""
         repo = os.environ.get("DIGEST_REPO", "LuBolin/digest")
         origin = self.headers.get("Origin")
-        ok = origin == f"https://{repo.split('/')[0].lower()}.github.io" and urlparse(self.path).path.startswith("/api/lib")
+        ok = origin == f"https://{repo.split('/')[0].lower()}.github.io" and urlparse(self.path).path.startswith(("/api/lib", "/api/shelf"))
         return origin if ok else None
 
     def trusted(self):
@@ -456,13 +465,18 @@ class Handler(BaseHTTPRequestHandler):
         if not self.trusted():
             return self.send(403, {"error": "forbidden"})
         url = urlparse(self.path)
-        if url.path == "/digest":
+        if url.path in MOVED:
             self.send_response(301)
-            self.send_header("Location", "/digest/")
+            self.send_header("Location", MOVED[url.path])
             return self.end_headers()
         if url.path.startswith("/digest/"):  # the Digest page from this PC's copy: edits work in any browser, no waiting for Pages
             docs = library.DOCS.resolve()
-            f = (docs / (unquote(url.path.removeprefix("/digest/")) or "index.html")).resolve()
+            rel = unquote(url.path.removeprefix("/digest/"))
+            f = (docs / (rel + "index.html" if rel.endswith("/") or not rel else rel)).resolve()
+            if docs in f.parents and f.is_dir():  # /digest/shelf: relative links need the slash
+                self.send_response(301)
+                self.send_header("Location", url.path + "/")
+                return self.end_headers()
             if docs in f.parents and f.is_file() and f.suffix in TYPES:
                 return self.send(200, f.read_bytes(), TYPES[f.suffix])
             return self.send(404, {"error": "not found"})
@@ -472,6 +486,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if url.path == "/api/lib":
                 return self.send(200, library.state())
+            if url.path == "/api/shelf":
+                return self.send(200, shelf.state())
             if url.path == "/api/lib/status":
                 return self.send(200, self.status())
             if url.path == "/api/lib/group":
@@ -501,6 +517,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, self.actions[path.removeprefix("/api/lib/")](body))
             if path.startswith("/api/lib/"):
                 return self.send(200, library.post(path.removeprefix("/api/lib/"), body))
+            if path.startswith("/api/shelf/"):
+                return self.send(200, shelf.post(path.removeprefix("/api/shelf/"), body))
             if path == "/api/login":
                 if login["state"] not in ("waiting", "reading"):
                     threading.Thread(target=run_login, daemon=True).start()
@@ -520,6 +538,13 @@ class Handler(BaseHTTPRequestHandler):
                 res = self.actions["link"]({"url": video_url(item), "title": item["title"]})
                 self.store.sent(body["id"], item["id"], bool(body.get("removeExported")))
                 return self.send(200, res)
+            if path == "/api/send-shelf":  # every video marked Shelf, in one go: the listing has all the Shelf needs
+                s = self.store.get(body["id"])
+                items = [i for i in s["items"] if s["choice"].get(i["id"]) == "shelf"]
+                res = shelf.add([shelf_link(i) for i in items])
+                for i in items:
+                    self.store.sent(body["id"], i["id"], bool(body.get("removeSent")), "shelf")
+                return self.send(200, {**res, "sent": len(items)})
             if path == "/api/remove":
                 videos = [str(v) for v in body["videos"]][:REMOVE_BATCH]
                 pid = list_id(body["id"])

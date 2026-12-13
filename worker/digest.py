@@ -26,6 +26,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import library  # noqa: E402
 import qwen  # noqa: E402
+import shelf  # noqa: E402
 import sorter  # noqa: E402
 import sources  # noqa: E402
 
@@ -115,7 +116,7 @@ def set_label(n, add=None, remove=None):
 
 def open_issues():
     items = gh(f"repos/{REPO}/issues?state=open&creator={OWNER}&sort=created&direction=asc&per_page=100")
-    return [i for i in items if "pull_request" not in i and not labels(i) & {"failed", "status"}]
+    return [i for i in items if "pull_request" not in i and not labels(i) & {"failed", "status", "shelf"}]
 
 
 STATUS = {"state": "idle"}  # what the worker is doing, for the page: heartbeat issue and the local server
@@ -287,7 +288,7 @@ def add_link(body):
 def waiting():
     """Issue numbers of the owner's open links, failed ones included."""
     items = gh(f"repos/{REPO}/issues?state=open&creator={OWNER}&per_page=100")
-    return {i["number"] for i in items if "pull_request" not in i and "status" not in labels(i)}
+    return {i["number"] for i in items if "pull_request" not in i and not labels(i) & {"status", "shelf"}}
 
 
 def retry(body):
@@ -299,6 +300,41 @@ def retry(body):
         set_label(n, remove=old)
     WAKE.set()
     return {"n": n}
+
+
+def cancel(body):
+    """Take a link out of the queue from the page, before the worker starts on it."""
+    n = int(body.get("n", 0))
+    if n not in waiting():
+        raise ValueError(f"#{n} isn't waiting in the queue")
+    if STATUS.get("n") == n:
+        raise ValueError("Your PC is already working on this one.")
+    gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", "state_reason=not_planned")
+    log.info("#%s cancelled from the page", n)
+    return {"n": n}
+
+
+def shelve_issues():
+    """Links sent to the Shelf from other devices: GitHub issues labelled shelf. Seconds each, so they get
+    their own thread and never wait behind a video the worker is watching."""
+    for i in gh(f"repos/{REPO}/issues?state=open&labels=shelf&creator={OWNER}&per_page=100"):
+        n, title = i["number"], i["title"]
+        url = sources.find_url(title) or sources.find_url(i.get("body") or "")
+        if url:
+            res = shelf.add([{"url": url, "title": "" if sources.find_url(title) else title}])
+            log.info("#%s on the Shelf: %s", n, res)
+        else:
+            gh(f"repos/{REPO}/issues/{n}/comments", "-f", "body=No link found, so nothing went to the Shelf.")
+        gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", f"state_reason={'completed' if url else 'not_planned'}")
+
+
+def shelve_forever():
+    while True:
+        try:
+            shelve_issues()
+        except Exception as e:  # network down: the issues stay open for the next try
+            log.error("Shelf check failed: %s", e)
+        time.sleep(POLL_SECONDS)
 
 
 AIS = ("codex", "claude")
@@ -417,12 +453,13 @@ def main():
         log.info("Another worker is already running.")
         return
 
-    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d"), ("ai:codex", "aa9d8d"), ("ai:claude", "aa9d8d")):
+    for name, color in (("shelf", "b78660"), ("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d"), ("ai:codex", "aa9d8d"), ("ai:claude", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
     library.WAITING = waiting
     threading.Thread(target=beat_forever, daemon=True).start()
-    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess, "retry": retry}), daemon=True).start()
+    threading.Thread(target=shelve_forever, daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess, "retry": retry, "cancel": cancel}), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:
@@ -431,7 +468,8 @@ def main():
             log.info("Settings reloaded (every %ss)", POLL_SECONDS)
         try:
             for issue in open_issues():
-                process(issue)
+                if gh(f"repos/{REPO}/issues/{issue['number']}")["state"] == "open":  # not cancelled since the list was read
+                    process(issue)
         except Exception as e:  # network down, gh logged out: keep trying
             log.error("Loop error: %s", e)
         if args.once:

@@ -1,30 +1,9 @@
 // Digest page: reads processed entries from data/ and entries/, and open issues (the inbox) from GitHub.
-const REPO = "LuBolin/digest";
-const OWNER = REPO.split("/")[0];
-// Same table as worker/sources.py: [code, label, pattern]. First match wins.
-const SOURCES = [
-  ["SHORTS", "YouTube Shorts", /youtube\.com\/shorts\//i],
-  ["YT", "YouTube", /youtube\.com\/(watch|live)|youtu\.be\//i],
-  ["BILI", "Bilibili", /bilibili\.com|b23\.tv/i],
-  ["X", "X", /(x|twitter)\.com\/\w+\/status\/\d+/i],
-  ["XHS", "Xiaohongshu", /xiaohongshu\.com|xhslink\.com/i],
-  ["WEB", "Web", /./],
-];
-const label = (code) => (SOURCES.find((s) => s[0] === code) || [, code])[1];
-const detect = (url) => SOURCES.find((s) => s[2].test(url))[0];
 // Always the video's, page's or post's own title (Chinese stays Chinese), not the AI's translation.
 function named(x) {
   if (x?.original_title) x.title = x.original_title;
   return x;
 }
-const findUrl = (t) => ((t || "").match(/https?:\/\/[^\s<>"'，。）】]+/) || [""])[0].replace(/[.,;!?)]+$/, "") || null;
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "#");
-const mmss = (t) => {
-  t = Math.floor(t || 0);
-  const p = (n) => String(n).padStart(2, "0");
-  return t >= 3600 ? `${Math.floor(t / 3600)}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}` : `${p(Math.floor(t / 60))}:${p(t % 60)}`;
-};
 const hhmm = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 const dayLabel = (iso) => {
   const d = new Date(iso), today = new Date();
@@ -48,22 +27,10 @@ function atTime(url, source, t) {
 }
 
 const KIND = { watch: "Watch", skim: "Skim", skip: "Skip" };
-const svg = (d, extra = "") => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${d}</svg>`;
-const ICON = {
-  play: svg('<path d="M8 5.5v13l10-6.5z" fill="currentColor" stroke="none"/>'),
-  arrow: svg('<path d="M5 12h14M13 6l6 6-6 6"/>'),
-  out: svg('<path d="M14 5h5v5M19 5l-8 8M18 14v5H5V6h5"/>'),
-  plus: svg('<path d="M12 5v14M5 12h14"/>'),
-  spark: svg('<path d="M12 4l1.6 4.8L18.5 10l-4.9 1.4L12 16l-1.6-4.6L5.5 10l4.9-1.2z"/><path d="M18 16v4M16 18h4"/>'),
-  check: svg('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
-};
-const $ = (id) => document.getElementById(id);
-const LOCAL = "http://localhost:8790"; // the worker on your PC: groups, archive and the AI jobs go through it
-const state = { rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {}, selecting: false, picked: new Set(), redo: new Map() };
+const state = { shelved: new Set(), rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {}, selecting: false, picked: new Set(), redo: new Map() };
 
 // Owner mode: open the page once with ?owner on each of your devices.
 const params = new URLSearchParams(location.search);
-if (location.origin === LOCAL) localStorage.setItem("digestOwner", "1"); // served by the worker on your PC
 if (params.has("owner")) {
   localStorage.setItem("digestOwner", params.get("owner") === "0" ? "" : "1");
   params.delete("owner");
@@ -93,6 +60,7 @@ async function load() {
       if (!state.worker.at || beat.at > state.worker.at) state.worker = beat; // live status from this PC may be newer
       continue;
     }
+    if (names.includes("shelf")) continue; // on its way to the Shelf, not the Digest
     const url = findUrl(i.title) || findUrl(i.body);
     if (rows.some((r) => r.n === i.number)) { state.redo.set(i.number, names.includes("failed") ? "failed" : "pending"); continue; }
     state.inbox.push({
@@ -109,11 +77,22 @@ async function loadLib() {
   if (document.body.classList.contains("is-owner") && matchMedia("(pointer: fine)").matches) {
     try {
       const r = await fetch(`${LOCAL}/api/lib`, { signal: AbortSignal.timeout(2000) });
-      if (r.ok) return setLib(await r.json(), true);
+      if (r.ok) {
+        setLib(await r.json(), true);
+        return loadShelf(`${LOCAL}/api/shelf`);
+      }
     } catch {}
   }
   const lib = await fetch("data/library.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   setLib(lib || {}, false);
+  return loadShelf("data/shelf.json");
+}
+
+const shelvedHere = new Set();
+// Which entries are on the Shelf too (same key), for the entry's "On the Shelf" link.
+async function loadShelf(from) {
+  const s = await fetch(from, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  state.shelved = new Set([...(s?.items || []).filter((i) => !i.gone).map((i) => i.key), ...shelvedHere]); // the PC may still be adding these
 }
 
 function setLib(lib, editable) {
@@ -165,16 +144,6 @@ const group = (id) => state.lib.groups.find((g) => String(g.id) === String(id));
 const isArchived = (it) => !it.status && state.archived.has(it.n);
 const rowOf = (n) => state.rows.find((r) => r.n === n);
 const itemOf = (n) => rowOf(n) || state.inbox.find((i) => i.n === n); // groups can hold links still in the queue
-
-let toastTimer;
-function toast(msg, undo) {
-  const el = $("toast");
-  el.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button type="button" class="link-btn">Undo</button>` : ""}`;
-  el.hidden = false;
-  if (undo) el.querySelector("button").onclick = () => { el.hidden = true; undo(); };
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 6000);
-}
 
 function newGroup(entries = []) {
   const name = prompt("Group name");
@@ -391,13 +360,15 @@ const REDO = `<option value="">Reprocess…</option><option value="default">With
 
 function entryTools(n, waiting = false) {
   const mine = state.lib.groups.filter((g) => g.entries.includes(n));
-  const chips = mine.map((g) => `<span class="chip"><a href="#/g/${g.id}">${esc(g.name)}</a>${state.editable
+  const key = rowOf(n)?.key;
+  const shelf = key && state.shelved.has(key) ? `<span class="chip"><a href="shelf/">On the Shelf</a></span>` : "";
+  const chips = shelf + mine.map((g) => `<span class="chip"><a href="#/g/${g.id}">${esc(g.name)}</a>${state.editable
     ? `<button type="button" data-ungroup="${g.id}" aria-label="Remove from ${esc(g.name)}">×</button>` : ""}</span>`).join("");
   if (!state.editable) return chips ? `<div class="entry-tools">${chips}</div>` : "";
   const others = state.lib.groups.filter((g) => !g.entries.includes(n));
   return `<div class="entry-tools" data-n="${n}">${chips}
     <select class="add-group" aria-label="Add to group"><option value="">Add to group…</option>${others.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("")}<option value="new">New group…</option></select>
-    ${waiting ? "" : `<select class="add-group redo" aria-label="Reprocess">${REDO}</select>
+    ${waiting ? "" : `${shelf ? "" : `<button type="button" class="btn-ghost" data-shelve>Add to Shelf</button>`}<select class="add-group redo" aria-label="Reprocess">${REDO}</select>
     <button type="button" class="btn-ghost" data-archive title="Shortcut: E">${state.archived.has(n) ? "Unarchive" : "Archive"}</button>`}</div>`;
 }
 
@@ -421,7 +392,8 @@ function renderPending(n) {
   ${entryTools(n, true)}
   <div class="verdict waiting${failed ? " failed-box" : ""}"><span class="kind-label">${esc(status)}</span>
     <strong id="why">${failed ? "The worker couldn't build this entry." : "The summary shows here once your PC processes it."}</strong>
-    ${failed && state.editable ? `<button type="button" class="btn" data-retry>Try again</button>` : ""}</div>
+    ${failed && state.editable ? `<button type="button" class="btn" data-retry>Try again</button>` : ""}
+    ${it.status === "processing" || live || !(state.editable || token()) ? "" : `<button type="button" class="btn-ghost" data-cancel>Cancel</button>`}</div>
   <p class="muted"><a href="${esc(it.issue)}" target="_blank" rel="noopener">Issue on GitHub ${ICON.out}</a></p>`;
   if (failed) { // the worker's comment says why
     fetch(`https://api.github.com/repos/${REPO}/issues/${n}/comments?per_page=100`).then((r) => (r.ok ? r.json() : [])).then((cs) => {
@@ -576,10 +548,6 @@ async function addOnPC(url, note) { // the worker opens the issue with its own G
   }
 }
 
-// A GitHub token saved on this device lets Add open the issue itself, PC on or off.
-const token = () => localStorage.getItem("digestToken") || "";
-document.body.classList.toggle("has-token", !!token());
-
 async function quickTitle(url) { // the sites that let a page read them; the worker names the rest
   const opt = { signal: AbortSignal.timeout(4000) };
   try {
@@ -594,14 +562,7 @@ async function quickTitle(url) { // the sites that let a page read them; the wor
 async function addWithToken(url, note) {
   try {
     const title = (await quickTitle(url)).replace(/\s+/g, " ").trim().slice(0, 200);
-    const r = await fetch(`https://api.github.com/repos/${REPO}/issues`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token()}`, Accept: "application/vnd.github+json" },
-      body: JSON.stringify({ title: title || url, body: note ? `${url}\n\n${note}` : url }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if ([401, 403, 404].includes(r.status)) throw new Error("GitHub refused the token. Set it up again.");
-    if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+    const data = await newIssue({ title: title || url, body: note ? `${url}\n\n${note}` : url });
     added(data.number, url, title);
   } catch (e) {
     notAdded(url, e instanceof TypeError ? "can't reach GitHub" : e.message);
@@ -746,6 +707,38 @@ $("entry").addEventListener("drop", (ev) => {
   moveCard(n, from, t.dataset.col);
 });
 
+// Take a waiting link out of the queue: through the worker (which refuses once it has started), or with the token.
+async function cancelLink(n) {
+  if (!confirm("Take this link out of the queue? Nothing is written for it.")) return;
+  try {
+    if (state.editable) await localPost("/api/lib/cancel", { n });
+    else {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/issues/${n}`, { method: "PATCH", headers: { Authorization: `Bearer ${token()}`, Accept: "application/vnd.github+json" }, body: JSON.stringify({ state: "closed", state_reason: "not_planned" }) });
+      if (!r.ok) throw new Error(`GitHub refused (HTTP ${r.status}).`);
+    }
+    state.inbox = state.inbox.filter((i) => i.n !== n);
+    toast("Cancelled");
+    location.hash = "#/";
+  } catch (e) {
+    toast(failure(e));
+  }
+}
+
+// An entry onto the Shelf too: what the entry already knows, so no lookup.
+async function shelveEntry(n) {
+  const e = state.cache[n];
+  if (!e) return;
+  try {
+    const res = await shelfAdd({ url: e.url, title: e.original_title || e.title, author: e.author, duration: e.duration, thumb: e.thumb }, true);
+    shelvedHere.add(e.key);
+    state.shelved.add(e.key);
+    toast(res.text);
+    render();
+  } catch (err) {
+    toast(failure(err));
+  }
+}
+
 // Select: pick entries in the list, then act on all of them from the bar at the bottom.
 function stopSelecting() {
   state.selecting = false;
@@ -857,6 +850,8 @@ $("entry").addEventListener("change", (ev) => {
   sel.value = "";
 });
 $("entry").addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-cancel]")) return cancelLink(+location.hash.slice(4));
+  if (ev.target.closest("[data-shelve]")) return shelveEntry(+ev.target.closest("[data-n]").dataset.n);
   if (ev.target.closest("[data-retry]")) {
     const n = +location.hash.slice(4);
     fetch(`${LOCAL}/api/lib/retry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n }) })
@@ -901,6 +896,12 @@ $("sheet-paste").addEventListener("click", async () => {
   try { $("sheet-url").value = await navigator.clipboard.readText(); showDetected(); } catch { $("sheet-url").focus(); }
 });
 $("sheet-form").addEventListener("submit", (ev) => {
+  if (ev.submitter?.value === "shelf") {
+    const url = findUrl($("sheet-url").value);
+    if (!url) { ev.preventDefault(); $("sheet-url").focus(); return; }
+    shelfAdd({ url }, state.editable).then((r) => toast(r.text)).catch((e) => toast(`Not added: ${failure(e)}`));
+    return;
+  }
   if (!addLink($("sheet-url").value, $("sheet-note").value.trim())) { ev.preventDefault(); $("sheet-url").focus(); }
 });
 addEventListener("hashchange", render);

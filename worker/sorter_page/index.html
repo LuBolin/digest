@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sorter</title>
+<title>Sort</title>
 <link rel="icon" href="https://lubolin.github.io/digest/icon.svg" type="image/svg+xml">
 <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -12,13 +12,12 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/">Sorter</a>
+  <nav class="apps" aria-label="Pages"><a class="app-link" href="/digest/">Digest</a><a class="app-link" href="/digest/shelf/">Shelf</a><a class="brand" href="/sort/" aria-current="page">Sort</a></nav>
   <form id="load-form" class="load-form">
     <input id="load-url" type="text" placeholder="YouTube playlist or Bilibili favourites link" aria-label="Playlist" required>
     <button class="btn">Load</button>
   </form>
   <span class="login"><span id="login-status" class="muted" role="status"></span><button id="login" class="btn-ghost" type="button">Log in to YouTube</button></span>
-  <a class="digest-link" href="https://lubolin.github.io/digest/">Digest</a>
 </header>
 
 <main class="wrap">
@@ -44,7 +43,8 @@
       <button class="choice c-remove" data-choice="remove" type="button"><kbd>1</kbd>Remove</button>
       <button class="choice c-keep" data-choice="keep" type="button"><kbd>2</kbd>Keep</button>
       <button class="choice c-export" data-choice="export" type="button"><kbd>3</kbd>To Digest</button>
-      <button class="choice c-later" data-choice="later" type="button"><kbd>4</kbd>Later</button>
+      <button class="choice c-shelf" data-choice="shelf" type="button"><kbd>4</kbd>To Shelf</button>
+      <button class="choice c-later" data-choice="later" type="button"><kbd>5</kbd>Later</button>
     </div>
     <p class="hint"><button id="undo" class="link-btn" type="button">Undo</button> <kbd>Z</kbd></p>
   </section>
@@ -56,8 +56,12 @@
     </div>
     <div id="review-lists" class="review-lists"></div>
     <div class="apply">
-      <label class="check"><input id="remove-exported" type="checkbox" checked> Also remove videos sent to the Digest</label>
-      <button id="apply" class="btn" type="button"></button>
+      <label class="check"><input id="remove-exported" type="checkbox" checked> After sending, mark videos Remove</label>
+      <div class="apply-buttons">
+        <button id="send-digest" class="btn" type="button"></button>
+        <button id="send-shelf" class="btn" type="button"></button>
+        <button id="apply" class="btn-ghost c-remove" type="button"></button>
+      </div>
       <p id="apply-status" class="muted" role="status"></p>
     </div>
   </section>

@@ -11,17 +11,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script src="common.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
 <header class="top">
   <a class="back" href="#/" aria-label="Back to list"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
-  <a class="brand" href="#/">Digest</a>
+  <nav class="apps" aria-label="Pages"><a class="brand" href="#/" aria-current="page">Digest</a><a class="app-link" href="shelf/">Shelf</a><a class="app-link owner-only sort-link" href="http://localhost:8790/sort/" title="Sort a playlist. Runs on your PC.">Sort</a></nav>
   <form id="add-form" class="add-form owner-only">
     <input id="add-url" type="text" inputmode="url" placeholder="Paste a link" aria-label="Link to add" required>
     <button class="btn">Add</button>
   </form>
-  <a class="sort-link owner-only" href="http://localhost:8790/" title="Sort a playlist. Runs on your PC.">Sort</a>
   <span id="worker" class="worker" role="status"></span>
   <a class="owner-link" href="?owner" title="Show Add, Sort and group editing on this device">Owner mode</a>
   <button class="token-link" type="button" data-token title="Let Add open GitHub issues from this device">Set up token</button>
@@ -49,7 +49,10 @@
     </div>
     <p id="sheet-detected" class="detected"></p>
     <textarea id="sheet-note" rows="2" placeholder="Note (optional)" aria-label="Note (optional)"></textarea>
-    <button class="btn btn-wide">Add</button>
+    <div class="sheet-actions">
+      <button class="btn btn-wide" value="digest">Add to Digest</button>
+      <button class="btn-ghost btn-wide" value="shelf" title="Keep it as a thumbnail and title, no summary">Add to Shelf</button>
+    </div>
     <p class="hint"><span id="sheet-how">Confirm on GitHub.</span> Runs when your PC is on. <button type="button" class="link-btn" data-token>Token</button></p>
   </form>
 </dialog>

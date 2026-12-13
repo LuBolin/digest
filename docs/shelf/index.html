@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelf</title>
+<meta name="description" content="Videos and posts I keep to look at again.">
+<meta name="theme-color" content="#211f1c">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="shelf.css">
+<script src="../common.js" defer></script>
+<script src="shelf.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <nav class="apps" aria-label="Pages"><a class="app-link" href="../">Digest</a><a class="brand" href="./" aria-current="page">Shelf</a><a class="app-link owner-only sort-link" href="http://localhost:8790/sort/" title="Sort a playlist. Runs on your PC.">Sort</a></nav>
+  <form id="add-form" class="add-form owner-only">
+    <input id="add-url" type="text" inputmode="url" placeholder="Paste a link to keep" aria-label="Link to put on the Shelf" required>
+    <button class="btn">Add</button>
+  </form>
+  <span id="where" class="worker" role="status"></span>
+</header>
+
+<!-- The Shelf as a space: drag to pan, wheel or pinch to zoom. Each group is a circle of bubbles. -->
+<main id="space" class="space" aria-label="Shelf: drag to move around, scroll or pinch to zoom">
+  <div id="world" class="world"></div>
+</main>
+<p id="notes" class="space-notes" role="status"></p>
+<div class="space-tools" role="toolbar" aria-label="View">
+  <button type="button" class="btn-ghost" data-zoom="out" aria-label="Zoom out">−</button>
+  <button type="button" class="btn-ghost zoom-level" data-zoom="fit" title="Fit everything on screen">Fit</button>
+  <button type="button" class="btn-ghost" data-zoom="in" aria-label="Zoom in">+</button>
+  <button type="button" class="btn-ghost" data-new-group hidden>New group</button>
+</div>
+<aside id="panel" class="spanel" hidden></aside>
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
