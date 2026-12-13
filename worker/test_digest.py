@@ -203,7 +203,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert Path(res["export"]).read_text() == "https://www.youtube.com/watch?v=c\n"
     assert json.loads(Path(res["export"]).with_suffix(".json").read_text(encoding="utf-8"))[0]["title"] == "c"
     assert len(json.loads(Path(res["backup"]).read_text(encoding="utf-8"))["items"]) == 5
-    assert store.get("WL")["choice"]["c"] == "keep"  # exported once, then treated as kept
+    assert store.get("WL")["choice"]["c"] == "export"  # stays until it reaches the Digest
+    store.sent("WL", "c", remove=False)
+    store.sent("WL", "b", remove=True)  # not an export: unchanged
+    assert store.get("WL")["choice"]["c"] == "keep" and store.get("WL")["choice"]["b"] == "keep"
     store.removed("WL", ["a"])
 
     class _IE:  # stands in for yt-dlp's signed YouTube call

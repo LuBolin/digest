@@ -1,7 +1,7 @@
 // Playlist sorter page. Talks only to the local server in worker/sorter.py.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const LABEL = { remove: "Remove", keep: "Keep", export: "Export" };
+const LABEL = { remove: "Remove", keep: "Keep", export: "To Digest" };
 let cur = null;        // the playlist: {id, title, items, choice, later}
 let history = [];      // for Undo
 let pinned = null;     // the video Undo brought back, shown before the queue
@@ -101,7 +101,7 @@ function renderSort() {
   show("sort");
   const n = counts(), left = queue().length + (pinned && !queue().some((i) => i.id === pinned) ? 1 : 0);
   $("list-title").textContent = cur.title;
-  $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} export · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
+  $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} to Digest · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
   const url = `https://www.youtube.com/watch?v=${item.id}`;
   $("card").innerHTML = `
     <a class="thumb" href="${url}" target="_blank" rel="noopener">
@@ -240,7 +240,7 @@ function review() {
 
 function updateApply() {
   const n = counts(), rm = n.remove + ($("remove-exported").checked ? n.export : 0);
-  const parts = [rm && `Remove ${rm} video${rm > 1 ? "s" : ""}`, n.export && `export ${n.export} link${n.export > 1 ? "s" : ""}`].filter(Boolean);
+  const parts = [rm && `Remove ${rm} video${rm > 1 ? "s" : ""}`, n.export && `send ${n.export} to the Digest`].filter(Boolean);
   $("apply").textContent = parts.length ? parts.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Nothing to apply";
   $("apply").disabled = !parts.length;
 }
@@ -264,7 +264,15 @@ $("apply").addEventListener("click", async () => {
   try {
     await saving;
     const res = await api("/api/apply", { id: cur.id, removeExported: $("remove-exported").checked });
-    if (res.export) saved = `Exported ${res.items.length}: ${download(res.items, "txt")} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export.replace(/[^\\/]+$/, ""))}</code>)</span>`;
+    const rmExported = $("remove-exported").checked;
+    let sent = 0;
+    for (const item of res.items) { // each is marked only once its issue exists: a stop midway re-sends the rest next time
+      status.textContent = `Sending ${sent + 1} of ${res.items.length} to the Digest…`;
+      await api("/api/send", { id: cur.id, video: item.id, removeExported: rmExported });
+      sent++;
+      if (rmExported) res.remove.push(item.id);
+    }
+    if (res.export) saved = `Sent ${sent} to the Digest. List: ${download(res.items, "txt")} ${download(res.items, "json")}`;
     let done = 0, failed = 0;
     const BATCH = 50; // REMOVE_BATCH in sorter.py: one YouTube request each
     for (let i = 0; i < res.remove.length; i += BATCH) {

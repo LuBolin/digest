@@ -269,14 +269,18 @@ WAKE = threading.Event()  # set: check for issues now, not at the next poll
 def add_link(body):
     """Add from the page: open the issue here, so the page needs no GitHub login."""
     url, note = str(body.get("url", "")).strip(), str(body.get("note", "")).strip()
+    title = str(body.get("title", "")).strip()[:200]  # known already (the sorter's videos): no lookup
     if not re.fullmatch(r"https?://\S{3,2000}", url) or len(note) > 5000:
         raise ValueError("Not a link")
     dup = processed_as(sources.canonical(url))
     if dup:
         return {"dup": dup}
-    issue = gh(f"repos/{REPO}/issues", "-f", f"title={url}", "-f", f"body={url}\n\n{note}".strip())
+    issue = gh(f"repos/{REPO}/issues", "-f", f"title={title or url}", "-f", f"body={url}\n\n{note}".strip())
     log.info("Added #%s from the page: %s", issue["number"], url)
-    threading.Thread(target=retitle_then_wake, args=(issue["number"], url), daemon=True).start()
+    if title:
+        WAKE.set()
+    else:
+        threading.Thread(target=retitle_then_wake, args=(issue["number"], url), daemon=True).start()
     return {"n": issue["number"]}
 
 

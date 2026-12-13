@@ -356,12 +356,17 @@ class Store:
             export = self.dir / "exports" / f"{s['id']}_{stamp}.txt"
             export.write_text("".join(f"{i['url']}\n" for i in exported), encoding="utf-8")
             export.with_suffix(".json").write_text(json.dumps(exported, ensure_ascii=False, indent=1), encoding="utf-8")
-        for i in exported:  # exported once: never again
-            s["choice"][i["id"]] = "remove" if remove_exported else "keep"
-        self.put(s)
+        # Exported videos keep their choice until each reaches the Digest (sent()), so a stop midway loses none.
         return {"remove": [i["id"] for i in s["items"] if s["choice"].get(i["id"]) == "remove"],
                 "backup": str(backup), "export": str(export) if export else None,
                 "items": exported}
+
+    def sent(self, pid, video_id, remove):
+        """One exported video is in the Digest queue: never sent again; removed with the rest if asked."""
+        s = self.get(pid)
+        if s["choice"].get(video_id) == "export":
+            s["choice"][video_id] = "remove" if remove else "keep"
+            self.put(s)
 
     def removed(self, pid, video_ids):
         s = self.get(pid)
@@ -479,6 +484,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"ok": bool(self.store.save(body["id"], body["choice"], body["later"]))})
             if path == "/api/apply":
                 return self.send(200, self.store.apply(body["id"], bool(body.get("removeExported"))))
+            if path == "/api/send":  # one exported video into the Digest queue, titled with its original title
+                s = self.store.get(body["id"])
+                item = next((i for i in s["items"] if i["id"] == body["video"] and s["choice"].get(i["id"]) == "export"), None)
+                if not item or "link" not in self.actions:
+                    raise ValueError("Not marked for the Digest, or the worker isn't running.")
+                res = self.actions["link"]({"url": f"https://www.youtube.com/watch?v={item['id']}", "title": item["title"]})
+                self.store.sent(body["id"], item["id"], bool(body.get("removeExported")))
+                return self.send(200, res)
             if path == "/api/remove":
                 videos = [str(v) for v in body["videos"]][:REMOVE_BATCH]
                 removed, failed = remove_batch(list_id(body["id"]), videos)
