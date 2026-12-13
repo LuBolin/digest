@@ -277,6 +277,12 @@ $("apply").addEventListener("click", async () => {
     await saving;
     const res = await api("/api/apply", { id: cur.id, removeExported: $("remove-exported").checked });
     const rmExported = $("remove-exported").checked;
+    if (res.items.length) { // into the browser's downloads first, before anything is sent or removed
+      const txt = download(res.items, "txt");
+      $("apply-status").innerHTML = txt;
+      $("apply-status").querySelector("a").click();
+      saved = `Downloaded ${res.items.length} links ${txt} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export)}</code>)</span>`;
+    }
     let sent = 0;
     for (const item of res.items) { // each is marked only once its issue exists: a stop midway re-sends the rest next time
       status.textContent = `Sending ${sent + 1} of ${res.items.length} to the Digest…`;
@@ -284,7 +290,7 @@ $("apply").addEventListener("click", async () => {
       sent++;
       if (rmExported) res.remove.push(item.id);
     }
-    if (res.export) saved = `Sent ${sent} to the Digest. Saved as <code>${esc(res.export)}</code> ${download(res.items, "txt")} ${download(res.items, "json")}`;
+    if (sent) saved = `Sent ${sent} to the Digest. ${saved}`;
     let done = 0, failed = 0;
     const BATCH = 50; // REMOVE_BATCH in sorter.py: one YouTube request each
     for (let i = 0; i < res.remove.length; i += BATCH) {
@@ -308,7 +314,8 @@ $("apply").addEventListener("click", async () => {
 function download(items, ext) {
   const text = ext === "json" ? JSON.stringify(items, null, 1) : items.map((i) => i.url).join("\n") + "\n";
   const href = URL.createObjectURL(new Blob([text], { type: ext === "json" ? "application/json" : "text/plain" }));
-  return `<a class="link-btn" href="${href}" download="${esc(cur.title)} export.${ext}">Download .${ext}</a>`;
+  const stamp = new Date().toLocaleString("sv").slice(0, 16).replace(":", ""); // local "2026-12-13 2132"
+  return `<a class="link-btn" href="${href}" download="${esc(cur.title)} export ${stamp}.${ext}">Download .${ext}</a>`;
 }
 
 // --- YouTube login ---
