@@ -610,6 +610,18 @@ make it feel like a letter
             assert shelf.read() == s
         s = shelf.post("regroup", {"groups": {str(games): [a["id"]]}, "drop": [made["id"]]})
         assert s["groups"] == saved["groups"] and str(made["id"]) not in s["places"]
+        # Two groups merged, and the Undo: the first one is back with its number, place and bubbles. A number in use isn't taken over
+        two = shelf.post("create", {"name": "Second", "x": 7, "y": 8})["groups"][-1]["id"]
+        before = json.loads(json.dumps(shelf.post("regroup", {"groups": {str(two): [c["id"]]}})))
+        first, mine = next(g for g in before["groups"] if g["id"] == games), {"x": 1, "y": 2}
+        shelf.post("place", {"id": games, **mine})
+        s = shelf.post("regroup", {"groups": {str(two): [c["id"], *first["items"]]}, "drop": [games]})
+        assert games not in [g["id"] for g in s["groups"]] and set(s["groups"][-1]["items"]) == {c["id"], *first["items"]}
+        s = shelf.post("regroup", {"groups": {str(two): [c["id"]]}, "new": [{**first, **mine}]})
+        assert s["groups"] == before["groups"] and s["places"][str(games)] == [1, 2]
+        s = shelf.post("create", {"id": games, "name": "Third"})
+        assert [g["name"] for g in s["groups"] if g["id"] == games] == [first["name"]] and s["groups"][-1]["name"] == "Third"
+        shelf.post("regroup", {"groups": {}, "drop": [two, s["groups"][-1]["id"]]})
         fresh = []
         assert "  - no echo github (search)" in asked["groups"] and f"#{b['id']}: a thought in two lines (text)" in asked["items"]
         assert f"#{c['id']}: Typo (a.example)" in asked["items"] and f"#{a['id']}:" not in asked["items"]

@@ -109,6 +109,7 @@ What it holds: links (thumbnail and title), web searches (shown as their words),
   themselves (copied from an email or Notes) work too. Other lines become text bubbles, or searches if they end in "- Google Search". A paste with no link in it is one text.
 
 Double-click a bubble to open it in a new tab. **Edit** (or F2) changes its words in place; a search then looks for the new words.
+Double-click a group's name (or F2) to rename it the same way.
 
 On a wide screen, clicking a link shows its page in a **Preview** on the right (the button turns it off). Sites that refuse to be
 shown inside another page, such as GitHub and Steam, appear as a still copy that the worker fetches, so only on the PC.
@@ -126,7 +127,8 @@ The page is a space: drag empty space (one finger on a phone) to move around, sc
 to see everything. Each group is a circle of bubbles, newest in the middle; **Unsorted** is one more circle. Circles
 push each other apart as they fill. Click a bubble for its details (**Open**, **Digest it**, **Remove** with Undo);
 double-click opens the link. On the PC, drag a bubble into another circle to move it there, or onto empty space to take it
-out of its group, and drag a circle by its name to move it (saved in `places`). To move or remove many: **Select** (or hold
+out of its group, and drag a circle by its name to move it (saved in `places`), or onto another group to merge it into that one
+(with Undo). To move or remove many: **Select** (or hold
 Shift) and drag a box around them, Shift+click adds or drops one, then drag any of them. Removed bubbles stay in the file,
 marked `gone`, and come back with their groups if added again. Bubbles already digested link to their entry.
 

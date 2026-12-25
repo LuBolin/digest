@@ -470,8 +470,10 @@ def create(s, body):
     name = library.clean_name(body.get("name"))
     if any(g["name"].lower() == name.lower() for g in s["groups"]):
         raise ValueError(f"There's already a group called {name}.")
-    g = {"id": max((g["id"] for g in s["groups"]), default=0) + 1, "name": name, "items": []}
-    s["groups"].append(g)
+    used = {g["id"] for g in s["groups"]}
+    back = body.get("id")  # Undo of a merge: the group as it was, unless its number is taken by now
+    g = {"id": back if type(back) is int and back > 0 and back not in used else max(used, default=0) + 1, "name": name, "items": []}
+    s["groups"] = sorted([*s["groups"], g], key=lambda g: g["id"])
     if "x" in body:
         place(s, g["id"], body)
     return g

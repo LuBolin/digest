@@ -41,13 +41,13 @@ const token = () => localStorage.getItem("digestToken") || "";
 document.body.classList.toggle("has-token", !!token());
 
 let toastTimer;
-function toast(msg, undo) {
+function toast(msg, undo, ms = 6000) {
   const el = $("toast");
   el.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button type="button" class="link-btn">Undo</button>` : ""}`;
   el.hidden = false;
   if (undo) el.querySelector("button").onclick = () => { el.hidden = true; undo(); };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.hidden = true), 6000);
+  toastTimer = setTimeout(() => (el.hidden = true), ms);
 }
 
 // A POST to the worker on this PC; throws with the worker's message, or TypeError when it can't be reached.

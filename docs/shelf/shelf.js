@@ -208,7 +208,7 @@ function layout(from) {
   let before = null;
   return all.map((now) => {
     const c = rooms.get(now.key) || { bodies: new Map(), heat: 0, late: 0 }, isNew = !rooms.has(now.key);
-    rooms.set(now.key, Object.assign(c, now, { guest: null, held: null }));
+    rooms.set(now.key, Object.assign(c, now, { guest: null, held: null, into: null }));
     c.items.sort((a, b) => b.added.localeCompare(a.added)); // newest in the middle, at first
     const ids = new Set(c.items.map((i) => i.id));
     for (const id of c.bodies.keys()) if (!ids.has(id)) { c.bodies.delete(id); warm(c, 0.4); }
@@ -252,9 +252,10 @@ function aim(over) {
     c.goal = radius(c);
     c.wide = Math.max(c.goal, measured(NAME, `${c.name} ${c.items.length}`) / 2 + 20); // a small circle can be narrower than its name
   }
-  const to = push(circles.map((c) => ({ key: c.key, x: c.held?.[0] ?? c.bx, y: c.held?.[1] ?? c.by, r: c.goal, wide: c.wide })), over?.key);
-  for (const [n, c] of circles.entries()) [c.tx, c.ty] = [to[n].x, to[n].y];
+  const free = circles.filter((c) => !c.into), to = spread(free, over?.key); // one held over a group to merge pushes nothing: that group stays under it
+  for (const [n, c] of free.entries()) [c.tx, c.ty] = [to[n].x, to[n].y];
 }
+const spread = (list, still) => push(list.map((c) => ({ key: c.key, x: c.held?.[0] ?? c.bx, y: c.held?.[1] ?? c.by, r: c.goal, wide: c.wide })), still);
 
 // --- Motion: runs only until everything has come to rest ---
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -348,10 +349,13 @@ function render() {
   circles = layout(from);
   aim();
   for (const g of S.fresh) g.at ??= [rooms.get(g.id).tx, rooms.get(g.id).ty];
-  for (const c of circles) if (c.x === undefined) [c.x, c.y, c.r] = [c.tx, c.ty, c.goal];
+  for (const c of circles) if (c.x === undefined) {
+    [c.x, c.y, c.r] = [c.tx, c.ty, c.goal];
+    for (const [id, b] of c.bodies) if (from.has(id)) { [b.ox, b.oy] = [from.get(id)[0] - c.x - b.x, from.get(id)[1] - c.y - b.y]; warm(c, 0); } // from where they were
+  }
   world.innerHTML = circles.map((c) => `<section class="circle ${c.key === "loose" ? "loose" : c.key.startsWith("new") ? "fresh" : ""}" data-key="${c.key}">
     <div class="ring"></div>
-    <button type="button" class="circle-name" data-group="${c.key}"${S.picked === `g${c.key}` ? ' aria-pressed="true"' : ""}>${esc(c.name)} <span>${c.items.length}</span></button>
+    <button type="button" class="circle-name" data-group="${c.key}"${S.picked === `g${c.key}` ? ' aria-pressed="true"' : ""}${S.editable && c.key !== "loose" ? ' title="Double-click to rename"' : ""}>${esc(c.name)} <span>${c.items.length}</span></button>
     ${c.items.map((i) => bubble(i, c)).join("")}
     ${c.items.length ? "" : `<p class="circle-empty">${c.key === "loose" ? empty() : S.editable ? "Drag bubbles here." : "Empty."}</p>`}
   </section>`).join("");
@@ -419,7 +423,7 @@ function renderPanel() {
     const c = circles.find((c) => c.key === id);
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
       <p class="eyebrow">${c.key.startsWith("new") ? "Suggested group" : "Group"}</p><h2 class="spanel-name">${esc(c.name)}</h2>
-      <p class="muted">${count(c.items.length)}${S.editable ? " · drag the name to move the circle" : ""}</p>
+      <p class="muted">${count(c.items.length)}${S.editable ? " · drag the name to move the circle, or onto another group to merge them" : ""}</p>
       <div class="spanel-tools"><button type="button" class="btn-ghost" data-show>Zoom to it</button>
         ${S.editable && groupOf(id) ? `<button type="button" class="link-btn" data-rename>Rename</button><button type="button" class="link-btn danger" data-delete>Delete group</button>` : ""}</div>`;
   } else if (S.picked === "bin" && S.editable) {
@@ -522,12 +526,8 @@ $("panel").addEventListener("click", async (ev) => {
   } else if (kind === "g") {
     const g = groupOf(id);
     if (ev.target.closest("[data-show]")) showCircle(id);
-    else if (ev.target.closest("[data-rename]")) {
-      const name = prompt("Rename group", g.name);
-      if (!name || !name.trim()) return;
-      if (S.fresh.includes(g)) { g.name = name.trim().replace(/\s+/g, " ").slice(0, 40); render(); }
-      else edit("rename", { id: g.id, name });
-    } else if (ev.target.closest("[data-delete]") && S.fresh.includes(g)) { // only a suggestion: its bubbles go back to Unsorted
+    else if (ev.target.closest("[data-rename]")) rename(g);
+    else if (ev.target.closest("[data-delete]") && S.fresh.includes(g)) { // only a suggestion: its bubbles go back to Unsorted
       for (const [i, key] of S.draft) if (key === g.id) S.draft.delete(i);
       render();
     } else if (ev.target.closest("[data-delete]") && confirm(`Delete the group "${g.name}"? Its bubbles stay on the Shelf.`)) {
@@ -597,13 +597,53 @@ async function moveIntoFresh(bubbles, g) {
   toast(`Saved the group ${made.name} with: ${called([...bubbles.keys()])}`);
 }
 
+// A group dropped onto another goes into it. What Auto-sort put in either still waits for Confirm.
+async function merge(from, into) {
+  const a = groupOf(from), b = groupOf(into), { bx, by } = rooms.get(from), items = b.items;
+  const draft = S.draft, fresh = S.fresh, isFresh = fresh.includes(b);
+  S.draft = new Map([...draft].map(([id, key]) => [id, key === from ? into : key]));
+  let now = into; // the merged group; saving a suggested one gives it a number
+  if (!fresh.includes(a)) {
+    const s = await edit("regroup", { groups: isFresh ? {} : { [into]: [...items, ...a.items] }, new: isFresh ? [asNew(b, a.items)] : [], drop: [a.id] });
+    if (!s) { [S.draft, S.fresh] = [draft, fresh]; return render(); }
+    if (isFresh) now = String(s.groups.at(-1).id);
+    for (const [id, key] of S.draft) if (key === into) S.draft.set(id, now);
+  }
+  pick(null);
+  render();
+  toast(`Merged ${a.name} into ${b.name}`, async () => {
+    const merged = S.draft, kept = S.fresh;
+    S.draft = new Map([...merged].map(([id, key]) => [id, key !== now ? key : draft.get(id) === from ? from : into]));
+    S.fresh = fresh;
+    if (fresh.includes(a)) return render();
+    const back = { id: a.id, name: a.name, items: a.items, x: bx, y: by };
+    if (!(await edit("regroup", { groups: isFresh ? {} : { [into]: items }, new: [back], drop: isFresh ? [+now] : [] }))) { [S.draft, S.fresh] = [merged, kept]; render(); }
+  }, 12000); // a merge is hard to redo by hand
+}
+
 const called = (ids) => (ids.length > 1 ? count(ids.length) : nameOf(itemOf(ids[0])).slice(0, 80));
-// Change a bubble's words, in a box right over it. Enter or a click elsewhere saves, Esc doesn't.
+// Change a bubble's words, or a group's name, in a box right over it.
 function reword(i, words = i.title || (i.source === "IMG" ? "" : nameOf(i))) {
-  const bubble = world.querySelector(`.bubble[data-id="${i.id}"]`), at = (bubble.querySelector(".words, .bubble-title") || bubble).getBoundingClientRect();
-  const box = document.createElement("textarea"), old = i.title;
+  const bubble = world.querySelector(`.bubble[data-id="${i.id}"]`), old = i.title;
+  typeOver(bubble.querySelector(".words, .bubble-title") || bubble, "Words of this bubble", words, old, async (title) => {
+    if (await edit("retitle", { id: i.id, title })) toast(`Changed to: ${title.slice(0, 80)}`, old ? () => edit("retitle", { id: i.id, title: old }) : null);
+    else if (itemOf(i.id)) reword(itemOf(i.id), title); // not saved: what was typed is still there
+  }, i.source === "TEXT");
+}
+function rename(g, words = g.name) {
+  const old = g.name;
+  typeOver(rooms.get(String(g.id)).title, "Name of this group", words, old, async (typed) => {
+    const name = typed.replace(/\s+/g, " ").slice(0, 40).trim(); // as the worker does
+    if (S.fresh.includes(g)) { g.name = name; render(); } // Auto-sort's suggestion: not on the PC yet
+    else if (await edit("rename", { id: g.id, name })) toast(`Renamed to: ${name}`, () => edit("rename", { id: g.id, name: old }));
+    else if (groupOf(g.id)) rename(groupOf(g.id), name);
+  });
+}
+// Enter or a click elsewhere saves, Esc doesn't. lines: Shift+Enter starts a new line.
+function typeOver(target, label, words, old, save, lines) {
+  const at = target.getBoundingClientRect(), box = document.createElement("textarea");
   box.className = "reword";
-  box.setAttribute("aria-label", "Words of this bubble");
+  box.setAttribute("aria-label", label);
   box.value = words;
   box.rows = 1;
   document.body.append(box);
@@ -618,14 +658,12 @@ function reword(i, words = i.title || (i.source === "IMG" ? "" : nameOf(i))) {
   size();
   box.focus();
   let open = true;
-  const close = async (save) => {
+  const close = (keep) => {
     if (!open) return;
     open = false;
     const title = box.value.trim();
     box.remove();
-    if (!save || !title || title === words.trim() && title === (old || title)) return;
-    if (await edit("retitle", { id: i.id, title })) toast(`Changed to: ${title.slice(0, 80)}`, old ? () => edit("retitle", { id: i.id, title: old }) : null);
-    else if (itemOf(i.id)) reword(itemOf(i.id), title); // not saved: what was typed is still there
+    if (keep && title && !(title === words.trim() && title === (old || title))) save(title);
   };
   box.addEventListener("input", size);
   box.addEventListener("blur", () => {
@@ -634,7 +672,7 @@ function reword(i, words = i.title || (i.source === "IMG" ? "" : nameOf(i))) {
   });
   box.addEventListener("keydown", (ev) => {
     if (ev.isComposing) return; // Enter picks the characters while typing Chinese
-    if (ev.key === "Enter" && !(ev.shiftKey && i.source === "TEXT")) { ev.preventDefault(); close(true); }
+    if (ev.key === "Enter" && !(ev.shiftKey && lines)) { ev.preventDefault(); close(true); }
     else if (ev.key === "Escape") close(false);
   });
   space.addEventListener("wheel", () => close(true), { once: true }); // it would no longer be over its bubble
@@ -810,6 +848,7 @@ space.addEventListener("pointermove", (ev) => {
     } else if (gesture.type === "circle") {
       gesture.el.classList.add("held");
       gesture.at = [rooms.get(gesture.key).x, rooms.get(gesture.key).y];
+      gesture.others = gesture.key === "loose" ? [] : spread(circles.filter((c) => c.key !== gesture.key)).filter((c) => c.key !== "loose"); // where they rest with it out of the way
     } else if (gesture.type === "box") {
       gesture.el = document.createElement("div");
       gesture.el.className = "box";
@@ -822,7 +861,13 @@ space.addEventListener("pointermove", (ev) => {
     Object.assign(gesture.el.style, { left: `${Math.min(x0, ev.clientX)}px`, top: `${Math.min(y0, ev.clientY)}px`, width: `${Math.abs(ev.clientX - x0)}px`, height: `${Math.abs(ev.clientY - y0)}px` });
   }
   else if (gesture.type === "circle") {
-    rooms.get(gesture.key).held = [gesture.at[0] + (ev.clientX - gesture.start[0]) / view.k, gesture.at[1] + (ev.clientY - gesture.start[1]) / view.k];
+    const c = rooms.get(gesture.key);
+    c.held = [gesture.at[0] + (ev.clientX - gesture.start[0]) / view.k, gesture.at[1] + (ev.clientY - gesture.start[1]) / view.k];
+    const within = ([x, y]) => gesture.others.find((o) => Math.hypot(x - o.x, y - o.y) < 0.8 * o.r)?.key; // well inside: at the edge it only pushes
+    c.into = within(toWorld(ev.clientX, ev.clientY)) || within(c.held) || null;
+    c.section.classList.toggle("merging", !!c.into);
+    c.title.dataset.into = c.into ? ` → ${groupOf(c.into).name}` : "";
+    for (const o of circles) o.section.classList.toggle("drop", o.key === c.into);
     wake();
   }
   else if (gesture.type === "bubble") carry(gesture, ...toWorld(ev.clientX, ev.clientY), onBin(ev));
@@ -835,7 +880,7 @@ function endGesture(ev) {
   const rest = [...pointers.values()][0];
   gesture = rest ? { type: "pan", start: rest, last: rest } : null; // pinch down to one finger: keep panning
   if (!moved || g.type === "pinch" || g.type === "pan") return;
-  if (g.type === "circle") placed(g);
+  if (g.type === "circle") rooms.get(g.key).into ? merge(g.key, rooms.get(g.key).into) : placed();
   else if (g.type === "bubble") {
     const at = toWorld(ev.clientX, ev.clientY), binned = ev.type === "pointerup" && onBin(ev);
     let n = 0;
@@ -856,7 +901,7 @@ function endGesture(ev) {
     if (S.sel.size) boxing(false); // next: drag them
   }
 }
-async function placed(g) { // the circle settles where there is room, and so do those it pushed
+async function placed() { // the circle settles where there is room, and so do those it pushed
   aim();
   const old = S.places;
   S.places = Object.fromEntries(circles.map((c) => [c.key, [Math.round(c.tx), Math.round(c.ty)]]));
@@ -876,7 +921,8 @@ space.addEventListener("click", (ev) => {
   pick(b ? `i${b.dataset.id}` : name ? `g${name.dataset.group}` : null);
 });
 space.addEventListener("dblclick", (ev) => {
-  const b = ev.target.closest(".bubble");
+  const b = ev.target.closest(".bubble"), g = groupOf(ev.target.closest(".circle-name")?.dataset.group);
+  if (g && S.editable) return rename(g);
   const i = b && itemOf(+b.dataset.id);
   if (i?.url) window.open(safeUrl(i.url), "_blank", "noopener");
   else if (i && S.editable) reword(i); // nothing to open: change its words
@@ -996,6 +1042,7 @@ addEventListener("keydown", (ev) => {
   if (ev.target.closest?.("input, textarea, select, dialog") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.key === "Escape") { boxing(false); pick(null); }
   else if (ev.key === "F2" && S.editable && S.picked?.[0] === "i") { ev.preventDefault(); reword(itemOf(+S.picked.slice(1))); }
+  else if (ev.key === "F2" && S.editable && S.picked?.[0] === "g" && groupOf(S.picked.slice(1))) { ev.preventDefault(); rename(groupOf(S.picked.slice(1))); }
   else if (ev.key === "+" || ev.key === "=") zoomAt(room() / 2, innerHeight / 2, 1.4);
   else if (ev.key === "-") zoomAt(room() / 2, innerHeight / 2, 1 / 1.4);
   else if (ev.key === "0") fit();

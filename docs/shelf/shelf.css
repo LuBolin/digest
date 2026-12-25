@@ -13,7 +13,7 @@ html, body { height: 100%; overflow: hidden; }
 .circle { position: absolute; left: 0; top: 0; width: 0; height: 0; } /* shelf.js moves these, and the bubbles, with translate */
 .ring { position: absolute; transform: translate(-50%, -50%); border: 2px solid var(--border); border-radius: 50%; background: rgba(42, 39, 35, .72); }
 .circle.loose .ring { border-style: dashed; background: rgba(42, 39, 35, .4); }
-.circle.drop .ring { border-color: var(--accent); background: rgba(183, 134, 96, .12); }
+.circle.drop .ring { border: var(--edge, 2px) solid var(--accent); background: rgba(183, 134, 96, .12); }
 /* Group names stay about the same size on screen when zoomed out (--lk is the zoom, at most 1) */
 .circle-name { position: absolute; left: 0; top: 0; transform: translate(-50%, -115%); white-space: nowrap; padding: 4px 16px; border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface); color: var(--accent); font: calc(26px / var(--lk, 1))/1.2 var(--display); cursor: pointer; }
@@ -42,6 +42,9 @@ html, body { height: 100%; overflow: hidden; }
 .space.boxing { cursor: crosshair; }
 .box { position: absolute; border: 1px solid var(--accent); background: rgba(183, 134, 96, .15); pointer-events: none; }
 .circle.held { z-index: 2; }
+.circle.merging > :not(.circle-name) { opacity: .5; }
+.circle.merging .circle-name { z-index: 1; border-color: var(--accent); }
+.circle.merging .circle-name::after { content: attr(data-into); }
 .bubble.dragging { z-index: 10; pointer-events: none; opacity: .9; }
 .bubble.dragging > :first-child { --ring: var(--text); transform: scale(1.1); border-color: var(--ring); }
 
