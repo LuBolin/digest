@@ -36,14 +36,17 @@ time, .ts, .filter span, .entry-meta { font-variant-numeric: tabular-nums; }
 body.is-owner .owner-only { display: flex !important; }
 
 /* Header: the site's pill */
-.top { width: min(100% - 2rem, 80rem); margin: 12px auto 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 8px 10px 8px 22px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
-.brand { font: 26px/1.2 var(--display); color: var(--accent); text-decoration: none; }
+.top { width: min(100% - 2rem, 80rem); margin: 12px auto 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
 .add-form { flex: 1 1 320px; gap: 8px; }
 .add-form input { flex: 1; min-width: 0; height: 40px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
-/* Digest · Shelf · Sort: the current page is the big one */
-.apps { display: flex; align-items: baseline; gap: 4px 16px; }
-.app-link { font: 18px/1.2 var(--display); color: var(--muted); text-decoration: none; }
-.app-link:hover { color: var(--text); }
+/* Home | Digest · Shelf · Sort: same size and place on every page, the current one filled */
+.apps { display: flex; align-items: center; gap: 4px; }
+.home-link, .app-link { display: flex; align-items: center; justify-content: center; height: 40px; border-radius: 999px; color: var(--muted); text-decoration: none; }
+.home-link { width: 40px; margin-right: 13px; position: relative; font-size: 17px; }
+.home-link::after { content: ""; position: absolute; right: -9px; height: 20px; border-right: 1px solid var(--border); }
+.app-link { padding: 0 14px; font: 19px/1 var(--display); }
+.home-link:hover, .app-link:hover { color: var(--text); background: rgba(232, 223, 210, .06); }
+.app-link[aria-current] { color: var(--accent); background: rgba(92, 151, 131, .16); }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .worker { display: flex; align-items: center; gap: 8px; margin-left: auto; padding-right: 12px; font-size: 13px; color: var(--muted); }
 .worker::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -227,7 +230,9 @@ dialog textarea { padding: 12px 16px; border: 1px solid var(--border); border-ra
   .log { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain; }
 }
 @media (max-width: 999px) {
-  .top { position: sticky; top: 0; z-index: 5; width: 100%; margin: 0 0 8px; border-width: 0 0 1px; border-radius: 0; padding: 10px 16px; }
+  .top { position: sticky; top: 0; z-index: 5; width: 100%; margin: 0 0 8px; border-width: 0 0 1px; border-radius: 0; padding: 10px 16px 10px 8px; gap: 10px 8px; }
+  .app-link { padding: 0 11px; }
+  .worker { padding-right: 0; }
   body.view-entry .back { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -4px -14px -4px -12px; color: var(--text); font-size: 22px; }
   body.is-owner .add-form, body.is-owner .sort-link { display: none !important; } /* Sort runs on the PC */
   .layout { display: block; width: 100%; padding: 0 16px; }

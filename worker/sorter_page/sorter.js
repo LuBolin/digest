@@ -387,7 +387,7 @@ loginStatus().catch(() => {});
     home().catch(() => {});
   }
 })();
-document.querySelector(".brand").addEventListener("click", (ev) => {
+document.querySelector(".app-link[aria-current]").addEventListener("click", (ev) => {
   ev.preventDefault();
   showError("");
   home().catch((e) => showError(e.message));
