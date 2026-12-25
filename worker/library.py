@@ -22,7 +22,7 @@ GIT_LOCK = threading.Lock()  # the worker's own commits take it too
 EDIT_LOCK = threading.Lock()  # AI jobs finish on their own threads
 jobs = {}  # "digest:<id>" / "suggest": {"state": running|done|error, "message", "result", "at"}
 log = logging.getLogger("digest.library")
-_timer = None
+_timers = {}  # push function -> its timer
 
 
 def now():
@@ -198,8 +198,8 @@ def suggest(skip):
 
 # --- Publishing ---
 
-def git(*args, check=True):
-    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=check)
+def git(*args, check=True, at=ROOT):
+    return subprocess.run(["git", "-C", str(at), *args], capture_output=True, text=True, check=check)
 
 
 def push():
@@ -217,10 +217,10 @@ def push():
             log.error("Library push failed (tries again on the next change): %s", (e.stderr or e.stdout or "").strip()[:300])
 
 
-def schedule_push():
-    global _timer
-    if _timer:
-        _timer.cancel()
-    _timer = threading.Timer(PUSH_AFTER, push)
-    _timer.daemon = True
-    _timer.start()
+def schedule_push(fn=push):
+    """fn: push, or the Shelf's own (another repo)."""
+    if fn in _timers:
+        _timers[fn].cancel()
+    _timers[fn] = threading.Timer(PUSH_AFTER, fn)
+    _timers[fn].daemon = True
+    _timers[fn].start()

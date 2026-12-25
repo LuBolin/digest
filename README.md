@@ -5,7 +5,7 @@ Three pages, side by side in the top bar:
 - **Digest** (https://lubolin.github.io/digest/): paste links to posts and videos (YouTube, Bilibili, X, Xiaohongshu, any web page).
   A worker on my PC downloads each one, has Qwen Omni watch the video (or Whisper transcribe it), looks at key frames, and writes
   a short entry: verdict, TL;DR, takeaways, tools, quotes.
-- **Shelf** (https://lubolin.github.io/shelf/ → `/digest/shelf/`): links kept to look at again, each a thumbnail and a title. No AI.
+- **Shelf** (https://lubolin.github.io/shelf/ → `/digest/shelf/`): things kept to look at again: links, searches, text, pictures. Private. No AI.
 - **Sort** (https://lubolin.github.io/sort/ → the worker on this PC): clear out a YouTube or Bilibili list into the other two.
 
 The short addresses are redirect pages in the `lubolin.github.io` repo (`public/shelf/`, `public/sort/`).
@@ -90,21 +90,33 @@ http://localhost:8790/digest/, the same page served by the worker from this PC's
 
 ## Shelf
 
-`docs/shelf/`, data in `docs/data/shelf.json`, thumbnails copied to `docs/data/shelf/` (320 px wide, about 15 KB each:
-platform links expire, and Bilibili's images refuse to show on other sites). Ways in:
+The page is `docs/shelf/`; the data is private. It lives in its own private repo, `shelf-data` (`shelf.json`, and `pics/`:
+thumbnails 320 px wide, pasted pictures up to 1600 px), cloned by the worker to `~/.digest/shelf` and pushed half a minute
+after a change. The public page holds no data: on the PC it asks the worker, on other devices it reads GitHub with the
+token saved there ("Set up token": a fine-grained token for `digest` and `shelf-data`, Issues read and write, Contents
+read). Without a token it says the Shelf is private. To set up from scratch, make an empty private repo of that name with
+one commit.
 
-- **On the PC:** the Shelf page's Add box, **Add to Shelf** on a Digest entry, or **Send to the Shelf** in Sort. The worker
-  looks up the title and thumbnail in the background (seconds; the page shows "Adding…").
-- **Other devices:** the Shelf page's Add box, or **Add to Shelf** in the Digest's add sheet (also what sharing to the
-  installed app opens). These open a GitHub issue labelled `shelf`; the worker adds it within a minute of the PC being on,
-  on its own thread, so it never waits behind a video being watched.
+What it holds: links (thumbnail and title), web searches (shown as their words), text, and pictures. Ways in:
+
+- **On the PC:** paste anywhere on the page, drop a link or picture on it, or use the Add box. Also **Add to Shelf** on a
+  Digest entry and **Send to the Shelf** in Sort.
+- **Other devices:** the Shelf's Add box, or **Add to Shelf** in the Digest's add sheet (also what sharing to the installed
+  app opens). These open an issue in `shelf-data`; the worker adds it within a minute of the PC being on. Links and text
+  only: pictures need the PC.
+- **A pile**, e.g. all of a phone's tabs: paste the whole list, one link per line. Titles are read from the line above a
+  link, from before it, or from `[title](link)`. Other lines become text bubbles. A paste with no link in it is one text.
+
+Everything is saved at once; titles and thumbnails are looked up afterwards, one page a second per site. A site that refuses
+leaves the bubble with a name made from its address.
 
 The page is a space: drag empty space (one finger on a phone) to move around, scroll or pinch to zoom, **Fit** (or `0`)
-to see everything. Each group is a circle of bubbles, newest in the middle; **Not in a group** is one more circle.
-Click a bubble for its details (**Open**, **Digest it**, **Remove** with Undo); double-click opens the link.
-On the PC, drag a bubble into another circle to move it there, or onto empty space to take it out of its group, and drag a
-circle by its name to move it (saved in `places`). Removed bubbles stay in the file, marked `gone`, and come back with their
-groups if added again. Bubbles already digested link to their entry.
+to see everything. Each group is a circle of bubbles, newest in the middle; **Not in a group** is one more circle. Circles
+push each other apart as they fill. Click a bubble for its details (**Open**, **Digest it**, **Remove** with Undo);
+double-click opens the link. On the PC, drag a bubble into another circle to move it there, or onto empty space to take it
+out of its group, and drag a circle by its name to move it (saved in `places`). To move or remove many: **Select** (or hold
+Shift) and drag a box around them, Shift+click adds or drops one, then drag any of them. Removed bubbles stay in the file,
+marked `gone`, and come back with their groups if added again. Bubbles already digested link to their entry.
 
 ## Sort
 

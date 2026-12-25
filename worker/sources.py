@@ -35,7 +35,15 @@ UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like 
 def find_url(text):
     """First link in free text, e.g. a Xiaohongshu share blurb with the link in the middle."""
     m = URL_RE.search(text or "")
-    return m.group(0).rstrip(".,;!?)") if m else None
+    return trim(m.group(0)) if m else None
+
+
+def trim(url):
+    """Drop punctuation of the text around a link, but not a bracket that is its own: .../wiki/Foo_(bar)"""
+    url = url.rstrip(".,;!?")
+    while url.endswith(")") and url.count(")") > url.count("("):
+        url = url[:-1].rstrip(".,;!?")
+    return url
 
 
 def detect(url):

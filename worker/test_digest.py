@@ -25,6 +25,7 @@ share = "【独立游戏 Steam 页面优化 9 条】 http://xhslink.com/a/8Kq2Lm
 assert find_url(share) == "http://xhslink.com/a/8Kq2Lm", find_url(share)
 assert find_url("see https://example.com/a.") == "https://example.com/a"
 assert find_url("no link here") is None
+assert find_url("(see https://en.wikipedia.org/wiki/Go_(game)).") == "https://en.wikipedia.org/wiki/Go_(game)"
 
 assert mmss(75) == "01:15" and mmss(3725) == "1:02:05" and mmss(None) == "00:00"
 
@@ -407,37 +408,44 @@ with tempfile.TemporaryDirectory() as tmp:  # frames wait for the shot to finish
 import shelf  # noqa: E402
 
 with tempfile.TemporaryDirectory() as tmp:  # Shelf: add, dedupe, groups, remove and Undo; no network
-    shelf.DATA, shelf.THUMBS = Path(tmp) / "shelf.json", Path(tmp) / "thumbs"
-    library.schedule_push = lambda: None
+    shelf.DIR = Path(tmp) / "shelf"
+    library.schedule_push = lambda *_: None
+    shelf.look_soon = lambda: None  # the tests call look() themselves
+    shelf.PAUSE = 0
     peeked, fetched = [], []
     _peek, _resolve, _save = sources.peek, sources.resolve, shelf.save_thumb
     sources.peek = lambda url: peeked.append(url) or {"title": "Peeked", "author": "Chan", "duration": 61, "thumb": "http://i0.hdslb.com/x.jpg"}
-    sources.resolve = lambda url: url
+    sources.resolve = lambda url: "https://x.com/a/status/123" if "b23.tv" in url else url
     shelf.save_thumb = lambda url, path: fetched.append(url) or True
+    try:
+        shelf.add([{"text": "no clone yet"}])
+        raise AssertionError("saved outside the private repo")
+    except RuntimeError:
+        pass
+    (shelf.DIR / ".git").mkdir(parents=True)
     r = shelf.add([{"url": "https://youtu.be/abcdefghijk", "title": "Known", "duration": 30},
                    {"url": "https://www.bilibili.com/video/BV1xx411c7mD", "title": ""}])
-    assert r == {"added": [1, 2], "dup": []} and peeked == ["https://www.bilibili.com/video/BV1xx411c7mD"]  # a title given: no lookup
+    assert r == {"added": [1, 2], "dup": []} and not peeked and shelf.read()["items"][1]["look"] == ""  # saved before any lookup
+    shelf.look()
+    assert peeked == ["https://www.bilibili.com/video/BV1xx411c7mD"]  # a title given, and YouTube's thumbnail known: no lookup
     assert sorted(fetched) == ["https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg", "https://i0.hdslb.com/x.jpg@320w_180h_1c.jpg"]
     a, b = shelf.read()["items"]
     assert (a["key"], a["title"], a["duration"], a["source"]) == ("YT:abcdefghijk", "Known", 30, "YT") and b["author"] == "Chan"
+    assert "look" not in a and "look" not in b
     assert shelf.add([{"url": "https://www.youtube.com/watch?v=abcdefghijk&t=5s"}]) == {"added": [], "dup": [1]}  # same video
-    assert shelf.post("link", {"url": "https://youtu.be/abcdefghijk"})["dup"] == 1  # the page hears at once
-    shelf.post("link", {"url": "https://x.com/a/status/123"})  # new: looked up in the background
-    import time
-    for _ in range(50):
-        if not shelf.adding:
-            break
-        time.sleep(0.05)
-    assert shelf.read()["items"][-1]["key"] == "X:123" and shelf.read()["items"][-1]["title"] == "Peeked" and not shelf.state()["adding"]
+    assert shelf.post("link", {"url": "https://youtu.be/abcdefghijk"})["dup"] == 1
+    shelf.post("link", {"url": "https://x.com/a/status/123"})
+    shelf.look()
+    assert shelf.read()["items"][-1]["key"] == "X:123" and shelf.read()["items"][-1]["title"] == "Peeked"
     for bad in ({"url": "javascript:alert(1)"}, {"url": ""}):
         try:
             shelf.add([bad])
             raise AssertionError(f"took {bad}")
         except ValueError:
             pass
-    shelf.post("create", {"name": "Cool games", "items": [1, 99]})
-    shelf.post("add", {"id": 1, "items": [2, 2]})
-    shelf.post("remove", {"id": 1, "items": [1]})
+    shelf.post("create", {"name": "Cool games"})
+    shelf.post("regroup", {"groups": {"1": [1, 2, 2, 99]}})
+    shelf.post("regroup", {"groups": {"1": [2]}})
     assert shelf.read()["groups"] == [{"id": 1, "name": "Cool games", "items": [2]}]
     shelf.post("place", {"id": 1, "x": 10.4, "y": -3})
     shelf.post("place", {"id": "loose", "x": 0, "y": 0})
@@ -459,6 +467,55 @@ with tempfile.TemporaryDirectory() as tmp:  # Shelf: add, dedupe, groups, remove
     shelf.post("trash", {"ids": [2], "on": True})
     assert shelf.add([{"url": "https://www.bilibili.com/video/BV1xx411c7mD"}])["added"] == [2]  # added again: same card back
     assert shelf.thumb_source("WEB:x", "//img.example/a.png") == "https://img.example/a.png" and shelf.thumb_source("WEB:x", "ftp://a") == ""
+
+    # A pile: links, titles, searches and text together; a short link that leads to something already here
+    pile = """1. Go (game) - Wikipedia
+https://en.wikipedia.org/wiki/Go_(game)
+[Docs](https://docs.example.com/a?b=1)
+Nice shader (https://shader.example/x)
+https://www.google.com/search?q=cozy+game+ui&sxsrf=abc&ei=1
+https://google.com/search?ei=2&q=cozy+game+ui
+https://www.google.com/search?q=cozy+game+ui&udm=2
+
+make it feel like a letter
+36 someone shared this https://b23.tv/zz, copy and open the app"""
+    parsed = shelf.parse(pile)
+    assert parsed[:3] == [{"url": "https://en.wikipedia.org/wiki/Go_(game)", "title": "Go (game) - Wikipedia"},
+                          {"url": "https://docs.example.com/a?b=1", "title": "Docs"}, {"url": "https://shader.example/x", "title": "Nice shader"}], parsed
+    assert parsed[6] == {"url": "https://b23.tv/zz", "title": "make it feel like a letter"}  # right above a link: its title
+    assert shelf.parse("Two lines\nof one quote") == [{"text": "Two lines\nof one quote"}] and shelf.parse(" \n") == []
+    assert shelf.parse("a thought\n\nhttps://a.example/1 https://a.example/2") == [
+        {"text": "a thought"}, {"url": "https://a.example/1", "title": ""}, {"url": "https://a.example/2", "title": ""}]
+    res = shelf.post("paste", {"text": pile + "\nhttp://a"})["result"]
+    assert (len(res["added"]), len(res["dup"]), res["bad"]) == (6, 1, 1), res  # the web search twice; "http://a" is no link
+    s = shelf.read()
+    words = [i for i in s["items"] if i["source"] == "SEARCH"]
+    assert [i["title"] for i in words] == ["cozy game ui"] * 2 and "sxsrf" not in words[0]["url"] and "look" not in words[0]
+    short = s["items"][-1]["id"]
+    shelf.post("regroup", {"groups": {"1": [2, short]}})
+    shelf.look()
+    s = shelf.read()
+    assert s["items"][-1]["gone"] and s["groups"][0]["items"] == [2, 3], s["groups"]  # b23.tv led to X:123, item 3
+    assert shelf.search("https://www.google.com/maps?q=x") is None and shelf.search("https://notgoogle.com/search?q=x") is None
+
+    peeked.clear()
+    fetched.clear()
+    shelf.add([{"url": "https://img.example/cat.PNG?w=9"}])
+    shelf.look()
+    assert not peeked and fetched == ["https://img.example/cat.PNG?w=9"]  # a link to a picture: the picture is its thumbnail
+
+    import base64
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=red:s=2000x1000", "-frames:v", "1", f"{tmp}/big.png"], check=True)
+    data = base64.b64encode(Path(tmp, "big.png").read_bytes()).decode()
+    n = shelf.post("image", {"data": data, "name": "Red"})["result"]["added"]
+    pic = next(i for i in shelf.read()["items"] if [i["id"]] == n)
+    assert all(shelf.PIC.fullmatch(pic[k]) and (shelf.DIR / "pics" / pic[k]).exists() for k in ("thumb", "image"))
+    for junk in ("bm90IGEgcGljdHVyZQ==", "%%"):
+        try:
+            shelf.post("image", {"data": junk})
+            raise AssertionError("took junk as a picture")
+        except ValueError:
+            pass
     sources.peek, sources.resolve, shelf.save_thumb = _peek, _resolve, _save
 
     store = sorter.Store(tmp)  # Sort's Shelf pick: everything the Shelf needs comes from the listing

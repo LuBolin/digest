@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Shelf</title>
-<meta name="description" content="Videos and posts I keep to look at again.">
+<meta name="description" content="Things I keep to look at again.">
 <meta name="theme-color" content="#211f1c">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,7 +18,7 @@
 <header class="top">
   <nav class="apps" aria-label="Pages"><a class="app-link" href="../">Digest</a><a class="brand" href="./" aria-current="page">Shelf</a><a class="app-link owner-only sort-link" href="http://localhost:8790/sort/" title="Sort a playlist. Runs on your PC.">Sort</a></nav>
   <form id="add-form" class="add-form owner-only">
-    <input id="add-url" type="text" inputmode="url" placeholder="Paste a link to keep" aria-label="Link to put on the Shelf" required>
+    <textarea id="add-url" rows="1" placeholder="Paste links, or write something" aria-label="Links or text to put on the Shelf" required></textarea>
     <button class="btn">Add</button>
   </form>
   <span id="where" class="worker" role="status"></span>
@@ -33,6 +33,7 @@
   <button type="button" class="btn-ghost" data-zoom="out" aria-label="Zoom out">−</button>
   <button type="button" class="btn-ghost zoom-level" data-zoom="fit" title="Fit everything on screen">Fit</button>
   <button type="button" class="btn-ghost" data-zoom="in" aria-label="Zoom in">+</button>
+  <button type="button" class="btn-ghost" data-select aria-pressed="false" title="Drag a box around bubbles (or hold Shift)" hidden>Select</button>
   <button type="button" class="btn-ghost" data-new-group hidden>New group</button>
 </div>
 <aside id="panel" class="spanel" hidden></aside>

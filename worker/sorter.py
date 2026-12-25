@@ -447,6 +447,8 @@ class Handler(BaseHTTPRequestHandler):
             return False
         if self.site():
             return True
+        if self.headers.get("Sec-Fetch-Site") == "cross-site" and self.path.startswith("/api/"):  # an <img> on another site sends no Origin
+            return False
         return origin in {f"http://{h}" for h in hosts} if self.command == "POST" else origin in (None, *{f"http://{h}" for h in hosts})
 
     def do_OPTIONS(self):  # the Digest page asks first: JSON posts and localhost from a public site need consent
@@ -488,6 +490,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, library.state())
             if url.path == "/api/shelf":
                 return self.send(200, shelf.state())
+            if url.path.startswith("/api/shelf/pics/"):
+                name = url.path.removeprefix("/api/shelf/pics/")
+                f = shelf.DIR / "pics" / name
+                return self.send(200, f.read_bytes(), "image/jpeg") if shelf.PIC.fullmatch(name) and f.exists() else self.send(404, {"error": "not found"})
             if url.path == "/api/lib/status":
                 return self.send(200, self.status())
             if url.path == "/api/lib/group":

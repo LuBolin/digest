@@ -1,11 +1,22 @@
 // Shelf page: a space to pan and zoom. Each group is a circle of bubbles (thumbnail + title); one more circle
-// holds what is in no group. Reads ../data/shelf.json, or the worker on your PC, where it can also add,
-// move and remove. Only group positions are saved; bubbles are laid out inside their circle.
-const S = { items: [], groups: [], places: {}, adding: [], waiting: [], digested: new Map(), editable: false, picked: null };
+// holds what is in no group. The data is private: it comes from the worker on your PC, where you can also add, move
+// and remove, or from the shelf-data repo with this device's token. Only group positions are saved; bubbles are laid
+// out inside their circle.
+const S = { items: [], groups: [], places: {}, waiting: [], digested: new Map(), editable: false, locked: "", picked: null,
+  sel: new Map(), boxing: false }; // sel: several bubbles, item id -> the circle it was picked in
 const BUBBLE = 150; // world px between bubble centres
 const space = $("space"), world = $("world");
 const itemOf = (id) => S.items.find((i) => i.id === id);
 const groupOf = (id) => S.groups.find((g) => String(g.id) === String(id));
+const KIND = { SEARCH: "Search", TEXT: "Text", IMG: "Picture" }; // besides the sites in common.js
+function nameOf(i) {
+  if (i.title || !i.url) return i.title || KIND[i.source];
+  const u = new URL(i.url); // the site gave no title: the end of its address reads best, .../wiki/Marching_cubes
+  let end = u.pathname.split("/").filter(Boolean).pop() || "";
+  try { end = decodeURIComponent(end); } catch {}
+  return end.replace(/\.\w{2,5}$/, "").replace(/[-_+]+/g, " ").trim() || u.hostname;
+}
+const count = (n, one = "bubble", many = "bubbles") => `${n} ${n === 1 ? one : many}`;
 const live = (ids) => ids.map(itemOf).filter((i) => i && !i.gone);
 
 // --- Data ---
@@ -20,16 +31,22 @@ async function load() {
       if (r.ok) s = await r.json();
     } catch {}
   }
-  const [site, rows, issues] = await Promise.all([
-    s ? s : fetch("../data/shelf.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-    fetch("../data/index.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
-    fetch(`https://api.github.com/repos/${REPO}/issues?state=open&labels=shelf&creator=${OWNER}&per_page=100`)
-      .then((r) => (r.ok ? r.json() : [])).catch(() => []),
-  ]);
   S.editable = !!s;
-  if (seen === version) setShelf(site || {});
+  S.locked = "";
+  if (!s && !token()) S.locked = "This Shelf is private. To see it here, set up a token on this device.";
+  const [mine, rows, issues] = await Promise.all([
+    s || S.locked ? s : shelfFile("shelf.json").then((r) => {
+      if (r.ok) return r.json();
+      S.locked = [401, 403, 404].includes(r.status) ? "This device's token can't read the Shelf. Set up a new one." : `GitHub answered ${r.status}. Try again later.`;
+    }).catch(() => { S.locked = "Can't reach GitHub."; }),
+    fetch("../data/index.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+    !token() ? [] : fetch(`https://api.github.com/repos/${SHELF_REPO}/issues?state=open&creator=${OWNER}&per_page=100`,
+      { headers: { Authorization: `Bearer ${token()}` }, cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+  ]);
+  while (gesture) await new Promise((done) => setTimeout(done, 200)); // redrawing now would drop what is being dragged
+  if (seen === version) setShelf(mine || {});
   S.digested = new Map(rows.map((r) => [r.key, r.n]));
-  S.waiting = issues.map((i) => ({ n: i.number, url: findUrl(i.title) || findUrl(i.body), title: findUrl(i.title) ? "" : i.title }));
+  S.waiting = issues.map((i) => i.title.replace(/^https?:\/\/(www\.)?/, "").slice(0, 50));
   render();
   if (!view || !onScreen()) fit(); // first visit, or a saved view from a different window size
 }
@@ -44,28 +61,37 @@ function setShelf(s) {
   S.items = s.items || [];
   S.groups = s.groups || [];
   S.places = s.places || {};
-  S.adding = s.adding || [];
+  for (const id of S.sel.keys()) if (!itemOf(id) || itemOf(id).gone) S.sel.delete(id);
   clearTimeout(S.timer);
-  if (S.adding.length) S.timer = setTimeout(refresh, 2000); // looked up on the PC; the bubble shows when it's done
+  if (S.editable && looking()) S.timer = setTimeout(refresh, 2000); // titles and thumbnails fill in as the PC finds them
 }
+const looking = () => S.items.filter((i) => "look" in i && !i.gone).length;
 
 let refreshing = false;
 async function refresh() {
   if (refreshing || !S.editable) return;
+  if (gesture) { S.timer = setTimeout(refresh, 500); return; } // redrawing now would drop what is being dragged
   refreshing = true;
-  try { setShelf(await (await fetch(`${LOCAL}/api/shelf`)).json()); render(); } catch {}
+  const seen = version;
+  try {
+    const s = await (await fetch(`${LOCAL}/api/shelf`)).json();
+    if (gesture || seen !== version) S.timer = setTimeout(refresh, 500);
+    else { setShelf(s); render(); }
+  } catch {}
   refreshing = false;
 }
 
-// An edit through the worker; the reply is the whole new shelf.
+// An edit through the worker; the reply is the whole new shelf. Returns it, or null after showing what went wrong.
 async function edit(action, body) {
   try {
-    setShelf(await localPost(`/api/shelf/${action}`, body));
+    const s = await localPost(`/api/shelf/${action}`, body);
+    setShelf(s);
     render();
-    return true;
+    return s;
   } catch (e) {
     toast(failure(e));
-    return false;
+    render(); // what was dragged goes back
+    return null;
   }
 }
 
@@ -98,10 +124,57 @@ function layout() {
     x = c.x + c.r + 80;
     y = c.y;
   }
+  // Circles grow as they fill, so push overlapping ones apart; the smaller one gives way more.
+  for (let round = 0, hit = true; hit && round < 200; round++) {
+    hit = false;
+    for (const [n, a] of circles.entries()) for (const b of circles.slice(n + 1)) {
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy), gap = a.r + b.r + 60 - d;
+      if (gap < 1) continue;
+      hit = true;
+      const [ux, uy] = d ? [dx / d, dy / d] : [1, 0], share = b.r ** 2 / (a.r ** 2 + b.r ** 2);
+      a.x -= ux * gap * share; a.y -= uy * gap * share;
+      b.x += ux * gap * (1 - share); b.y += uy * gap * (1 - share);
+    }
+  }
   return circles;
 }
 
-const thumbSrc = (i) => (S.editable ? `${LOCAL}/digest/data/shelf/${i.thumb}` : `../data/shelf/${i.thumb}`); // new ones aren't on the site for a minute
+// --- Pictures: private too, so an <img> can't point at them. Fetched a few at a time into blob URLs; a device with a
+// token keeps them (a name always means the same picture), so each is fetched from GitHub once.
+const pics = new Map(), wanted = []; // name -> blob URL, "" until it's here
+let fetching = 0;
+async function picBlob(name) {
+  if (S.editable) {
+    const r = await fetch(`${LOCAL}/api/shelf/pics/${name}`);
+    if (!r.ok) throw new Error(r.status);
+    return r.blob();
+  }
+  const kept = await caches.open("shelf-pics");
+  let r = await kept.match(`/${name}`);
+  if (!r) {
+    r = await shelfFile(`pics/${name}`);
+    if (!r.ok) throw new Error(r.status);
+    await kept.put(`/${name}`, r.clone());
+  }
+  return new Blob([await r.arrayBuffer()], { type: "image/jpeg" });
+}
+async function fetchPics() {
+  if (fetching >= 8 || !wanted.length) return;
+  fetching++;
+  const name = wanted.shift();
+  try {
+    pics.set(name, URL.createObjectURL(await picBlob(name)));
+    for (const el of document.querySelectorAll(`img[data-pic="${name}"]`)) el.src = pics.get(name);
+  } catch {
+    pics.delete(name); // asked for again at the next redraw
+  }
+  fetching--;
+  fetchPics();
+}
+function img(name, alt = "") {
+  if (!pics.has(name)) { pics.set(name, ""); wanted.push(name); fetchPics(); }
+  return `<img data-pic="${esc(name)}"${pics.get(name) ? ` src="${pics.get(name)}"` : ""} alt="${esc(alt)}" draggable="false">`;
+}
 
 let circles = [];
 function render() {
@@ -110,47 +183,59 @@ function render() {
     <div class="ring" style="width:${2 * c.r}px;height:${2 * c.r}px"></div>
     <button type="button" class="circle-name" data-group="${c.key}" style="top:${-c.r}px"${S.picked === `g${c.key}` ? ' aria-pressed="true"' : ""}>${esc(c.name)} <span>${c.items.length}</span></button>
     ${c.items.map((i, n) => bubble(i, c, c.spots[n])).join("")}
-    ${c.items.length ? "" : `<p class="circle-empty">${c.key === "loose" ? (S.items.length ? "Everything is in a group." : "Nothing here yet. Add a link above, or send videos here from Sort.") : S.editable ? "Drag bubbles here." : "Empty."}</p>`}
+    ${c.items.length ? "" : `<p class="circle-empty">${c.key === "loose" ? empty() : S.editable ? "Drag bubbles here." : "Empty."}</p>`}
   </section>`).join("");
   $("notes").innerHTML = [
-    S.adding.length && `Adding: ${S.adding.map((u) => esc(u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 50))).join(", ")}…`,
-    S.waiting.length && `${S.waiting.length} waiting for your PC: ${S.waiting.map((w) => esc(w.title || (w.url || "").replace(/^https?:\/\/(www\.)?/, "").slice(0, 50))).join(", ")}`,
+    S.editable && looking() && `Looking up ${count(looking(), "link", "links")}…`,
+    S.waiting.length && `${S.waiting.length} waiting for your PC: ${S.waiting.slice(0, 5).map(esc).join(", ")}${S.waiting.length > 5 ? "…" : ""}`,
   ].filter(Boolean).join("<br>");
   $("where").textContent = S.editable ? "Editing on this PC" : "";
-  document.querySelector("[data-new-group]").hidden = !S.editable;
+  for (const el of document.querySelectorAll("[data-new-group], [data-select]")) el.hidden = !S.editable;
   renderPanel();
 }
 
+const empty = () => (S.locked ? `${S.locked}<br><button type="button" class="btn" data-token>Set up token</button>`
+  : S.items.some((i) => !i.gone) ? "Everything is in a group." : "Nothing here yet. Paste links, text or pictures, or send videos here from Sort.");
+
 function bubble(i, c, [x, y]) {
-  const picked = S.picked === `i${i.id}` ? ' aria-pressed="true"' : "";
-  return `<button type="button" class="bubble" data-id="${i.id}" data-from="${c.key}" style="left:${x}px;top:${y}px"${picked} title="${esc(i.title)}">
-    <span class="bubble-pic">${i.thumb ? `<img src="${esc(thumbSrc(i))}" alt="" draggable="false" onerror="this.remove()">` : `<span class="src">${esc(i.source)}</span>`}</span>
-    <span class="bubble-title">${esc(i.title)}</span></button>`;
+  const on = S.sel.size ? S.sel.has(i.id) : S.picked === `i${i.id}`;
+  const text = i.source === "TEXT", site = i.source === "WEB" ? new URL(i.url).hostname.replace(/^www\./, "") : KIND[i.source] || label(i.source);
+  const pic = text ? `<span class="words">${esc(i.title.slice(0, 160))}</span>` : i.thumb ? img(i.thumb) : i.source === "SEARCH" ? ICON.search : `<span class="src">${esc(site)}</span>`;
+  return `<button type="button" class="bubble${text ? " is-text" : ""}" data-id="${i.id}" data-from="${c.key}" style="left:${x}px;top:${y}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
+    <span class="bubble-pic">${pic}</span>
+    ${text ? "" : `<span class="bubble-title">${esc(i.source === "IMG" ? i.title : nameOf(i))}</span>`}</button>`;
 }
 
 // --- The panel: what you picked ---
 function renderPanel() {
   const el = $("panel");
   const kind = S.picked?.[0], id = S.picked?.slice(1);
-  if (kind === "i" && itemOf(+id) && !itemOf(+id).gone) {
+  if (S.sel.size) {
+    el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Clear the selection">×</button>
+      <p class="eyebrow">Selected</p><h2 class="spanel-name">${count(S.sel.size)}</h2>
+      <p class="muted">Drag any of them into a circle to move them all.</p>
+      <div class="spanel-tools"><button type="button" class="btn-ghost" data-group-them>New group with ${S.sel.size === 1 ? "it" : "them"}</button>
+        <button type="button" class="link-btn danger" data-trash>Remove</button></div>`;
+  } else if (kind === "i" && itemOf(+id) && !itemOf(+id).gone) {
     const i = itemOf(+id), n = S.digested.get(i.key);
+    const pic = i.image || i.thumb, link = (cls, inner) => (i.url ? `<a class="${cls}" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${inner}</a>` : `<div class="${cls}">${inner}</div>`);
     const groups = S.groups.filter((g) => g.items.includes(i.id));
-    const meta = [label(i.source), i.duration ? mmss(i.duration) : "", i.author].filter(Boolean).map(esc).join(" · ");
+    const meta = [KIND[i.source] || label(i.source), i.duration ? mmss(i.duration) : "", i.author].filter(Boolean).map(esc).join(" · ");
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
-      <a class="spanel-pic" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${i.thumb ? `<img src="${esc(thumbSrc(i))}" alt="">` : ""}</a>
-      <a class="spanel-title" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${esc(i.title)}</a>
+      ${pic ? link(`spanel-pic${i.image ? " whole" : ""}`, img(pic, i.title)) : ""}
+      ${i.source === "IMG" && !i.title ? "" : link("spanel-title", esc(nameOf(i)))}
       <p class="muted spanel-meta">${meta}</p>
       ${groups.length ? `<p class="spanel-groups">${groups.map((g) => `<span class="chip">${esc(g.name)}</span>`).join("")}</p>` : ""}
       <div class="spanel-tools">
-        <a class="btn" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">Open ${ICON.out}</a>
-        ${n ? `<a class="btn-ghost" href="../#/e/${n}">Digested</a>` : S.editable ? `<button type="button" class="btn-ghost" data-digest>Digest it</button>` : ""}
+        ${i.url ? `<a class="btn" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">Open ${ICON.out}</a>` : ""}
+        ${n ? `<a class="btn-ghost" href="../#/e/${n}">Digested</a>` : S.editable && !KIND[i.source] ? `<button type="button" class="btn-ghost" data-digest>Digest it</button>` : ""}
         ${S.editable ? `<button type="button" class="link-btn danger" data-trash>Remove</button>` : ""}
       </div>`;
   } else if (kind === "g" && (id === "loose" || groupOf(id))) {
     const c = circles.find((c) => c.key === id);
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
       <p class="eyebrow">Group</p><h2 class="spanel-name">${esc(c.name)}</h2>
-      <p class="muted">${c.items.length} ${c.items.length === 1 ? "bubble" : "bubbles"}${S.editable ? " · drag the name to move the circle" : ""}</p>
+      <p class="muted">${count(c.items.length)}${S.editable ? " · drag the name to move the circle" : ""}</p>
       <div class="spanel-tools"><button type="button" class="btn-ghost" data-show>Zoom to it</button>
         ${S.editable && id !== "loose" ? `<button type="button" class="link-btn" data-rename>Rename</button><button type="button" class="link-btn danger" data-delete>Delete group</button>` : ""}</div>`;
   } else {
@@ -164,11 +249,13 @@ function renderPanel() {
 $("panel").addEventListener("click", async (ev) => {
   const kind = S.picked?.[0], id = S.picked?.slice(1);
   if (ev.target.closest("[data-close]")) return pick(null);
-  if (kind === "i") {
+  if (ev.target.closest("[data-group-them]")) return newGroup(new Map(S.sel));
+  if (ev.target.closest("[data-trash]")) {
+    const ids = S.sel.size ? [...S.sel.keys()] : [+id], what = ids.length > 1 ? count(ids.length) : nameOf(itemOf(ids[0])).slice(0, 80);
+    if (await edit("trash", { ids, on: true })) toast(`Removed: ${what}`, () => edit("trash", { ids, on: false }));
+  } else if (kind === "i") {
     const i = itemOf(+id);
-    if (ev.target.closest("[data-trash]")) {
-      if (await edit("trash", { ids: [i.id], on: true })) toast(`Removed: ${i.title}`, () => edit("trash", { ids: [i.id], on: false }));
-    } else if (ev.target.closest("[data-digest]")) {
+    if (ev.target.closest("[data-digest]")) {
       try {
         const d = await localPost("/api/lib/link", { url: i.url, title: i.title });
         toast(d.dup ? "Already in the Digest" : `Sent to the Digest as #${d.n}`);
@@ -190,9 +277,22 @@ $("panel").addEventListener("click", async (ev) => {
 
 function pick(key) {
   S.picked = key;
-  for (const el of world.querySelectorAll("[aria-pressed]")) el.removeAttribute("aria-pressed");
-  if (key) world.querySelector(key[0] === "i" ? `.bubble[data-id="${key.slice(1)}"]` : `.circle-name[data-group="${key.slice(1)}"]`)?.setAttribute("aria-pressed", "true");
+  S.sel.clear();
+  mark();
+}
+function mark() {
+  for (const el of world.querySelectorAll(".bubble, .circle-name")) {
+    const on = el.dataset.id ? (S.sel.size ? S.sel.has(+el.dataset.id) : S.picked === `i${el.dataset.id}`) : S.picked === `g${el.dataset.group}`;
+    if (on) el.setAttribute("aria-pressed", "true"); else el.removeAttribute("aria-pressed");
+  }
   renderPanel();
+}
+// Shift+click: one more or one less. A bubble picked before joins the selection.
+function toggle(el) {
+  if (!S.sel.size && S.picked?.[0] === "i" && S.picked !== `i${el.dataset.id}`) S.sel.set(+S.picked.slice(1), world.querySelector(`.bubble[data-id="${S.picked.slice(1)}"]`).dataset.from);
+  S.picked = null;
+  if (!S.sel.delete(+el.dataset.id)) S.sel.set(+el.dataset.id, el.dataset.from);
+  mark();
 }
 
 // --- View: pan and zoom ---
@@ -236,14 +336,28 @@ document.querySelector(".space-tools").addEventListener("click", (ev) => {
   const z = ev.target.closest("[data-zoom]")?.dataset.zoom;
   if (z === "fit") fit();
   else if (z) zoomAt(innerWidth / 2, innerHeight / 2, z === "in" ? 1.4 : 1 / 1.4);
-  if (ev.target.closest("[data-new-group]")) {
-    const name = prompt("Group name");
-    const [x, y] = toWorld(innerWidth / 2, innerHeight / 2);
-    if (name && name.trim()) edit("create", { name, x, y });
-  }
+  if (ev.target.closest("[data-new-group]")) newGroup();
+  if (ev.target.closest("[data-select]")) boxing(!S.boxing);
 });
+function boxing(on) {
+  S.boxing = on;
+  document.querySelector("[data-select]").setAttribute("aria-pressed", on);
+  space.classList.toggle("boxing", on);
+}
+async function newGroup(bubbles) {
+  const name = prompt("Group name");
+  const [x, y] = toWorld(innerWidth / 2, innerHeight / 2);
+  if (!name || !name.trim()) return;
+  const s = await edit("create", { name, x, y });
+  if (!s) return;
+  const g = s.groups.at(-1);
+  if (bubbles) await move(bubbles, String(g.id));
+  const c = circles.find((c) => c.key === String(g.id)), sx = c.x * view.k + view.x, sy = c.y * view.k + view.y;
+  if (sx < 0 || sy < 90 || sx > innerWidth || sy > innerHeight) fit(); // pushed off screen by the circles already there
+}
 
-// Pointers: one moves the view (or, on your PC, drags a circle by its name or a bubble into another circle); two pinch.
+// Pointers: one moves the view (or, on your PC, drags a circle by its name, bubbles into another circle, or a box
+// around bubbles with Select or Shift); two pinch.
 const pointers = new Map();
 let gesture = null, moved = false;
 space.addEventListener("pointerdown", (ev) => {
@@ -258,7 +372,8 @@ space.addEventListener("pointerdown", (ev) => {
   const name = S.editable && ev.target.closest(".circle-name");
   const b = S.editable && ev.target.closest(".bubble");
   gesture = name ? { type: "circle", el: name.closest(".circle"), key: name.dataset.group }
-    : b ? { type: "bubble", el: b, id: +b.dataset.id, from: b.dataset.from }
+    : b ? { type: "bubble", el: b, bubbles: S.sel.has(+b.dataset.id) ? new Map(S.sel) : new Map([[+b.dataset.id, b.dataset.from]]) }
+    : S.editable && (S.boxing || ev.shiftKey) ? { type: "box" }
     : { type: "pan" };
   gesture.start = [ev.clientX, ev.clientY];
   gesture.last = [ev.clientX, ev.clientY];
@@ -285,9 +400,19 @@ space.addEventListener("pointermove", (ev) => {
     if (gesture.type === "bubble") { // the bubble leaves its circle and follows the pointer
       gesture.el.classList.add("dragging");
       world.append(gesture.el);
+      if (gesture.bubbles.size > 1) gesture.el.insertAdjacentHTML("beforeend", `<span class="many">${gesture.bubbles.size}</span>`);
+      for (const el of world.querySelectorAll(".circle .bubble")) el.classList.toggle("leaving", gesture.bubbles.has(+el.dataset.id));
+    } else if (gesture.type === "box") {
+      gesture.el = document.createElement("div");
+      gesture.el.className = "box";
+      space.append(gesture.el);
     }
   }
   if (gesture.type === "pan") { view.x += dx; view.y += dy; apply(); }
+  else if (gesture.type === "box") {
+    const [x0, y0] = gesture.start;
+    Object.assign(gesture.el.style, { left: `${Math.min(x0, ev.clientX)}px`, top: `${Math.min(y0, ev.clientY)}px`, width: `${Math.abs(ev.clientX - x0)}px`, height: `${Math.abs(ev.clientY - y0)}px` });
+  }
   else if (gesture.type === "circle") {
     gesture.el.style.left = `${parseFloat(gesture.el.style.left) + dx / view.k}px`;
     gesture.el.style.top = `${parseFloat(gesture.el.style.top) + dy / view.k}px`;
@@ -295,7 +420,7 @@ space.addEventListener("pointermove", (ev) => {
     const [wx, wy] = toWorld(ev.clientX, ev.clientY);
     Object.assign(gesture.el.style, { left: `${wx}px`, top: `${wy}px` });
     const over = circleAt(wx, wy)?.key;
-    for (const c of world.querySelectorAll(".circle")) c.classList.toggle("drop", c.dataset.key === over && over !== gesture.from);
+    for (const c of world.querySelectorAll(".circle")) c.classList.toggle("drop", c.dataset.key === over && [...gesture.bubbles.values()].some((from) => from !== over));
   }
 });
 const circleAt = (wx, wy) => circles.find((c) => Math.hypot(wx - c.x, wy - c.y) < c.r);
@@ -307,62 +432,120 @@ function endGesture(ev) {
   gesture = rest ? { type: "pan", start: rest, last: rest } : null; // pinch down to one finger: keep panning
   if (!moved || g.type === "pinch" || g.type === "pan") return;
   if (g.type === "circle") edit("place", { id: g.key === "loose" ? "loose" : +g.key, x: parseFloat(g.el.style.left), y: parseFloat(g.el.style.top) });
-  else if (g.type === "bubble") drop(g.id, g.from, circleAt(...toWorld(ev.clientX, ev.clientY))?.key || "loose");
+  else if (g.type === "bubble") move(g.bubbles, circleAt(...toWorld(ev.clientX, ev.clientY))?.key || "loose");
+  else if (g.type === "box") {
+    const box = g.el.getBoundingClientRect();
+    g.el.remove();
+    if (!ev.shiftKey) S.sel.clear(); // Shift adds to what is selected
+    for (const el of world.querySelectorAll(".bubble")) {
+      const p = el.firstElementChild.getBoundingClientRect(), x = p.x + p.width / 2, y = p.y + p.height / 2;
+      if (x > box.left && x < box.right && y > box.top && y < box.bottom) S.sel.set(+el.dataset.id, el.dataset.from);
+    }
+    S.picked = null;
+    mark();
+    if (S.sel.size) boxing(false); // next: drag them
+  }
 }
 space.addEventListener("pointerup", endGesture);
-space.addEventListener("pointercancel", (ev) => { moved = false; endGesture(ev); render(); });
+space.addEventListener("pointercancel", (ev) => { moved = false; gesture?.type === "box" && gesture.el?.remove(); endGesture(ev); render(); });
 
 // Clicks pick: a bubble or a circle's name shows in the panel; empty space clears it. A drag isn't a click.
 space.addEventListener("click", (ev) => {
   if (moved) return;
   const b = ev.target.closest(".bubble"), name = ev.target.closest(".circle-name");
+  if (b && S.editable && (ev.shiftKey || S.boxing)) return toggle(b);
   pick(b ? `i${b.dataset.id}` : name ? `g${name.dataset.group}` : null);
 });
 space.addEventListener("dblclick", (ev) => {
   const b = ev.target.closest(".bubble");
-  if (b) window.open(safeUrl(itemOf(+b.dataset.id).url), "_blank", "noopener");
+  if (b && itemOf(+b.dataset.id).url) window.open(safeUrl(itemOf(+b.dataset.id).url), "_blank", "noopener");
 });
 
-// A bubble dropped: into another circle (out of the group it came from), or out of its group onto empty space.
-async function drop(id, from, to) {
-  const src = groupOf(from), dst = groupOf(to), i = itemOf(id);
-  if (to === from || (to === "loose" && !src)) return render(); // back where it was
-  if (dst?.items.includes(id)) { // already there too: just leave the source group
-    if (src) await edit("remove", { id: src.id, items: [id] });
-    return render();
+// Bubbles (id -> circle each came from) dropped into a circle, or on empty space: out of their groups.
+async function move(bubbles, to) {
+  const groups = {}, before = {};
+  for (const g of S.groups) {
+    const key = String(g.id);
+    const now = new Set(g.items);
+    for (const [id, from] of bubbles) {
+      if (key === to) now.add(id);
+      else if (key === from) now.delete(id);
+    }
+    if (now.size !== g.items.length) { groups[key] = [...now]; before[key] = g.items; }
   }
-  if (dst && !(await edit("add", { id: dst.id, items: [id] }))) return render();
-  if (src && !(await edit("remove", { id: src.id, items: [id] }))) return;
-  const undo = () => (dst ? edit("remove", { id: dst.id, items: [id] }) : Promise.resolve()).then(() => src && edit("add", { id: src.id, items: [id] }));
-  toast(dst ? `${src ? "Moved" : "Added"} to ${dst.name}: ${i.title}` : `Taken out of ${src.name}`, undo);
+  if (!Object.keys(groups).length) return render(); // back where they were
+  if (!(await edit("regroup", { groups }))) return;
+  pick(null);
+  const what = bubbles.size > 1 ? count(bubbles.size) : nameOf(itemOf([...bubbles.keys()][0])).slice(0, 80);
+  toast(to === "loose" ? `Taken out of the group: ${what}` : `Moved to ${groupOf(to).name}: ${what}`, () => edit("regroup", { groups: before }));
 }
 
-// --- Adding ---
-$("add-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const url = findUrl($("add-url").value);
-  if (!url) return toast("That isn't a link.");
-  const btn = ev.target.querySelector("button");
-  btn.disabled = true;
+// --- Adding: the box, a paste or a drop anywhere on the page ---
+async function addText(text) {
+  if (!text.trim()) return;
+  if (S.editable) return added(await edit("paste", { text }));
+  // From another device: issues, which hold 65,536 characters each
+  const parts = [""];
+  for (const line of text.split("\n")) {
+    if (parts.at(-1).length + line.length > 60000) parts.push("");
+    parts[parts.length - 1] += `${line}\n`;
+  }
   try {
-    const r = await shelfAdd({ url }, S.editable);
-    $("add-url").value = "";
-    toast(r.text);
-    if (r.state) { setShelf(r.state); render(); } else setTimeout(load, 5000); // the issue shows as waiting
+    for (const part of parts) toast((await shelfIssue(part.trim().split("\n")[0], part.trim())).text);
+    setTimeout(load, 5000); // they show as waiting
+    return true;
   } catch (e) {
     toast(`Not added: ${failure(e)}`);
-  } finally {
-    btn.disabled = false;
   }
+}
+async function addPictures(files) {
+  if (!S.editable) return toast("Pictures can only be added on your PC.");
+  for (const f of files) {
+    const url = await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(f); });
+    const named = /^image\.\w+$/.test(f.name) ? "" : f.name.replace(/\.\w+$/, ""); // a copied picture is always image.png
+    if (!added(await edit("image", { data: url.split(",")[1], name: named }))) return;
+  }
+}
+function added(s) {
+  if (!s) return false;
+  const { added: ids, dup, bad } = s.result;
+  if (ids.length > 1) fit(); // a pile: show all of it
+  toast([ids.length && `Added ${ids.length}.`, dup.length && `${dup.length} already on the Shelf.`, bad && `${bad} couldn't be read as links.`].filter(Boolean).join(" "),
+    ids.length ? () => edit("trash", { ids, on: true }) : null);
+  return true;
+}
+$("add-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const btn = ev.target.querySelector("button");
+  btn.disabled = true;
+  if (await addText($("add-url").value)) $("add-url").value = "";
+  btn.disabled = false;
+});
+$("add-url").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("add-form").requestSubmit(); }
+});
+const picturesIn = (data) => [...data.files].filter((f) => f.type.startsWith("image/"));
+addEventListener("paste", (ev) => {
+  const files = picturesIn(ev.clipboardData), text = ev.clipboardData.getData("text/plain");
+  if (files.length && !text) { ev.preventDefault(); return addPictures(files); }
+  if (!ev.target.closest?.("input, textarea, dialog") && S.editable) addText(text);
+});
+addEventListener("dragover", (ev) => ev.preventDefault());
+addEventListener("drop", (ev) => {
+  ev.preventDefault();
+  const files = picturesIn(ev.dataTransfer);
+  if (files.length) addPictures(files);
+  else addText(ev.dataTransfer.getData("text/uri-list") || ev.dataTransfer.getData("text/plain"));
 });
 
 addEventListener("keydown", (ev) => {
   if (ev.target.closest?.("input, textarea, select, dialog") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  if (ev.key === "Escape") pick(null);
+  if (ev.key === "Escape") { boxing(false); pick(null); }
   else if (ev.key === "+" || ev.key === "=") zoomAt(innerWidth / 2, innerHeight / 2, 1.4);
   else if (ev.key === "-") zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.4);
   else if (ev.key === "0") fit();
 });
-addEventListener("focus", load);
+addEventListener("focus", () => gesture || load());
+addEventListener("token", load);
 if (view) apply();
 load();

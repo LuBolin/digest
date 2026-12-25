@@ -116,7 +116,7 @@ def set_label(n, add=None, remove=None):
 
 def open_issues():
     items = gh(f"repos/{REPO}/issues?state=open&creator={OWNER}&sort=created&direction=asc&per_page=100")
-    return [i for i in items if "pull_request" not in i and not labels(i) & {"failed", "status", "shelf"}]
+    return [i for i in items if "pull_request" not in i and not labels(i) & {"failed", "status"}]
 
 
 STATUS = {"state": "idle"}  # what the worker is doing, for the page: heartbeat issue and the local server
@@ -288,7 +288,7 @@ def add_link(body):
 def waiting():
     """Issue numbers of the owner's open links, failed ones included."""
     items = gh(f"repos/{REPO}/issues?state=open&creator={OWNER}&per_page=100")
-    return {i["number"] for i in items if "pull_request" not in i and not labels(i) & {"status", "shelf"}}
+    return {i["number"] for i in items if "pull_request" not in i and "status" not in labels(i)}
 
 
 def retry(body):
@@ -315,22 +315,25 @@ def cancel(body):
 
 
 def shelve_issues():
-    """Links sent to the Shelf from other devices: GitHub issues labelled shelf. Seconds each, so they get
-    their own thread and never wait behind a video the worker is watching."""
-    for i in gh(f"repos/{REPO}/issues?state=open&labels=shelf&creator={OWNER}&per_page=100"):
-        n, title = i["number"], i["title"]
-        url = sources.find_url(title) or sources.find_url(i.get("body") or "")
-        if url:
-            res = shelf.add([{"url": url, "title": "" if sources.find_url(title) else title}])
-            log.info("#%s on the Shelf: %s", n, res)
-        else:
-            gh(f"repos/{REPO}/issues/{n}/comments", "-f", "body=No link found, so nothing went to the Shelf.")
-        gh(f"repos/{REPO}/issues/{n}", "-X", "PATCH", "-f", "state=closed", "-f", f"state_reason={'completed' if url else 'not_planned'}")
+    """Things sent to the Shelf from other devices: issues in its private repo, one link or a whole pasted pile each.
+    On their own thread, so they never wait behind a video the worker is watching."""
+    for i in gh(f"repos/{shelf.repo()}/issues?state=open&creator={OWNER}&per_page=100"):
+        links = shelf.parse(i.get("body") or i["title"])
+        if len(links) == 1 and not links[0].get("title") and not sources.find_url(i["title"]):
+            links[0]["title"] = i["title"]
+        log.info("shelf-data #%s: %s", i["number"], shelf.add_pile(links))  # a broken link stays readable in the closed issue
+        gh(f"repos/{shelf.repo()}/issues/{i['number']}", "-X", "PATCH", "-f", "state=closed")
 
 
 def shelve_forever():
+    started = False
     while True:
         try:
+            shelf.setup()
+            if not started:  # what a shutdown left half done
+                started = True
+                shelf.look_soon()
+                library.schedule_push(shelf.push)
             shelve_issues()
         except Exception as e:  # network down: the issues stay open for the next try
             log.error("Shelf check failed: %s", e)
@@ -453,7 +456,7 @@ def main():
         log.info("Another worker is already running.")
         return
 
-    for name, color in (("shelf", "b78660"), ("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d"), ("ai:codex", "aa9d8d"), ("ai:claude", "aa9d8d")):
+    for name, color in (("processing", "5c9783"), ("failed", "f08d80"), ("retried", "b78660"), ("status", "aa9d8d"), ("duplicate", "aa9d8d"), ("ai:codex", "aa9d8d"), ("ai:claude", "aa9d8d")):
         subprocess.run(["gh", "label", "create", name, "--color", color, "--force", "-R", REPO], capture_output=True)
     log.info("Worker started for %s (settings: %s, every %ss)", REPO, ENV_FILE, POLL_SECONDS)
     library.WAITING = waiting

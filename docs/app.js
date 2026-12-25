@@ -60,7 +60,6 @@ async function load() {
       if (!state.worker.at || beat.at > state.worker.at) state.worker = beat; // live status from this PC may be newer
       continue;
     }
-    if (names.includes("shelf")) continue; // on its way to the Shelf, not the Digest
     const url = findUrl(i.title) || findUrl(i.body);
     if (rows.some((r) => r.n === i.number)) { state.redo.set(i.number, names.includes("failed") ? "failed" : "pending"); continue; }
     state.inbox.push({
@@ -79,19 +78,19 @@ async function loadLib() {
       const r = await fetch(`${LOCAL}/api/lib`, { signal: AbortSignal.timeout(2000) });
       if (r.ok) {
         setLib(await r.json(), true);
-        return loadShelf(`${LOCAL}/api/shelf`);
+        return loadShelf(fetch(`${LOCAL}/api/shelf`));
       }
     } catch {}
   }
   const lib = await fetch("data/library.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   setLib(lib || {}, false);
-  return loadShelf("data/shelf.json");
+  return token() && loadShelf(shelfFile("shelf.json"));
 }
 
 const shelvedHere = new Set();
 // Which entries are on the Shelf too (same key), for the entry's "On the Shelf" link.
-async function loadShelf(from) {
-  const s = await fetch(from, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+async function loadShelf(reply) {
+  const s = await reply.then((r) => (r.ok ? r.json() : null)).catch(() => null);
   state.shelved = new Set([...(s?.items || []).filter((i) => !i.gone).map((i) => i.key), ...shelvedHere]); // the PC may still be adding these
 }
 
@@ -568,42 +567,6 @@ async function addWithToken(url, note) {
     notAdded(url, e instanceof TypeError ? "can't reach GitHub" : e.message);
   }
 }
-
-function openToken() {
-  const q = new URLSearchParams({ name: "Digest Add", description: "Lets the Digest page open issues from this device.", target_name: OWNER, expires_in: "366", issues: "write" });
-  $("token-new").href = `https://github.com/settings/personal-access-tokens/new?${q}`;
-  $("token-value").value = "";
-  $("token-msg").textContent = token() ? "A token is saved on this device." : "";
-  $("token-forget").hidden = !token();
-  $("token").showModal();
-}
-document.addEventListener("click", (ev) => { if (ev.target.closest("[data-token]")) openToken(); });
-$("token-cancel").addEventListener("click", () => $("token").close());
-$("token-forget").addEventListener("click", () => {
-  localStorage.removeItem("digestToken");
-  document.body.classList.remove("has-token");
-  $("token").close();
-  toast("Token removed from this device");
-});
-$("token-form").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
-  const t = $("token-value").value.trim();
-  if (!t) return $("token-value").focus();
-  $("token-msg").textContent = "Checking…";
-  try { // must be the owner's: the worker only takes issues the owner opened
-    const r = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${t}` } });
-    const me = await r.json();
-    if (!r.ok) throw new Error("GitHub refused this token.");
-    if (me.login.toLowerCase() !== OWNER.toLowerCase()) throw new Error(`This token belongs to ${me.login}, not ${OWNER}.`);
-  } catch (e) {
-    $("token-msg").textContent = e instanceof TypeError ? "Can't reach GitHub." : e.message;
-    return;
-  }
-  localStorage.setItem("digestToken", t);
-  document.body.classList.add("has-token");
-  $("token").close();
-  toast("Token saved. Add now opens issues directly.");
-});
 
 function openSheet(url = "") {
   $("sheet-url").value = url;

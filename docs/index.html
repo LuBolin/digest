@@ -73,25 +73,6 @@
   </form>
 </dialog>
 
-<dialog id="token" aria-labelledby="token-title">
-  <form id="token-form" method="dialog">
-    <div class="sheet-head">
-      <h2 id="token-title" class="display">GitHub token</h2>
-      <button type="button" class="link-btn" id="token-cancel">Cancel</button>
-    </div>
-    <ol class="steps">
-      <li><a id="token-new" target="_blank" rel="noopener">Create a token</a>. Under Repository access, pick <b>Only select repositories → digest</b>. Issues: Read and write is already set.</li>
-      <li>Paste it here. It stays in this browser only.</li>
-    </ol>
-    <input id="token-value" class="token-input" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="GitHub token">
-    <p id="token-msg" class="hint" role="status"></p>
-    <div class="suggest-actions">
-      <button type="button" class="btn-ghost" id="token-forget">Remove</button>
-      <button class="btn">Save</button>
-    </div>
-  </form>
-</dialog>
-
 <div id="bulk" class="bulk" role="toolbar" aria-label="Selected entries" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 </body>
