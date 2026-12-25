@@ -5,7 +5,7 @@ empty; it reads the data from the worker on this PC, or from GitHub with the tok
 
 shelf.json: {"items": [{"id", "key", "url", "title", "author", "duration", "source", "thumb", "added", "image"?, "look"?, "gone"?}],
              "groups": [{"id", "name", "items": [id]}],
-             "places": {"loose", "bin" or group id: [x, y]}}  where each group's circle sits on the Shelf canvas
+             "places": {"loose" or group id: [x, y]}}  where each group's circle sits on the Shelf canvas
   source: a site's code (sources.py), or SEARCH (title: the words), TEXT (title: the text), IMG (image: the big copy).
   look: still to be looked up; holds the thumbnail the link came with, if any.
 pics/<hash>.jpg: thumbnails, 320 px wide. Copied, not linked: platform links expire, and Bilibili's refuse to show elsewhere.
@@ -15,6 +15,8 @@ its groups, until it is put back or the Bin is cleared. The repo's history keeps
 """
 import base64
 import hashlib
+import html
+import http.client
 import json
 import logging
 import os
@@ -23,7 +25,9 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -262,6 +266,8 @@ def look_up(item):
         if not mine:  # removed and cleared from the Bin meanwhile
             return
         mine.pop("look", None)
+        if found and mine["title"] != item["title"]:  # reworded on the page meanwhile
+            found["title"] = mine["title"]
         twin = next((i for i in s["items"] if i["key"] == found.get("key") and i is not mine and not i.get("gone")), None)
         if twin:  # a short link that led to something already here
             s["items"].remove(mine)
@@ -285,6 +291,44 @@ def look():
 
 def look_soon():
     threading.Thread(target=look, daemon=True).start()
+
+
+# --- The preview beside the space ---
+
+def refuses(headers):
+    """Whether a site forbids showing its page inside another site's."""
+    rules = [d.split()[1:] for h in headers.get_all("Content-Security-Policy") or [] for part in h.split(",") for d in part.split(";")
+             if d.split()[:1] == ["frame-ancestors"]]
+    if rules:  # browsers then ignore X-Frame-Options
+        return any(not {"*", "http:", "https:"} & set(r) for r in rules)
+    return bool(re.search("deny|sameorigin", headers.get("X-Frame-Options") or "", re.I))
+
+
+def page(item_id):
+    """{} if the browser can show the item's page itself ("unsure": the site turned this program away). If the site refuses: {"html": a copy of the page}, "" if there is none.
+    Can take seconds, so it runs outside the server's turn: read only."""
+    i = next((i for i in state()["items"] if i["id"] == item_id), None)
+    if not i or not i["url"].startswith(("http://", "https://")):
+        raise ValueError("Nothing to preview.")
+    try:
+        req = urllib.request.Request(i["url"], headers={"User-Agent": sources.UA, "Accept-Language": "en,zh;q=0.8"})
+        with urllib.request.urlopen(req, timeout=12, context=sources.SSL) as r:
+            if not refuses(r.headers):
+                return {}
+            url, raw = r.geturl(), r.read(5_000_000) if r.headers.get_content_type() == "text/html" else b""
+            text = raw.decode(r.headers.get_content_charset() or "utf-8", "replace")
+    except urllib.error.HTTPError as e:  # often only this program is turned away, not a browser
+        return {"html": ""} if refuses(e.headers) else {"unsure": True}
+    except (OSError, http.client.HTTPException, LookupError) as e:
+        log.info("No preview of %s: %s", i["url"], e)
+        return {}
+    # Its pictures and styles load from the site; links open in a tab. No scripts run in it, and WeChat's show the text and pictures
+    base = (f'<base href="{html.escape(url)}" target="_blank"><meta name="referrer" content="no-referrer">'
+            "<style>#js_content{visibility:visible!important;opacity:1!important}</style>")
+    text = text.replace(" data-src=", " src=")
+    head = re.search(r"<head(\s[^>]*)?>", text, re.I)
+    at = head.end() if head else 0
+    return {"html": text and text[:at] + base + text[at:]}
 
 
 # --- Edits from the Shelf page; each returns the new state ---
@@ -321,6 +365,8 @@ def post(action, body):
                         i["gone"] = True
                     else:
                         i.pop("gone", None)
+        elif action == "retitle":
+            retitle(s, body.get("id"), str(body.get("title") or ""))
         elif action == "clear":  # the Bin, for good: only what the page showed in it, and only if still there
             return clear(s, set(ids(s, body.get("ids", []))))
         elif action == "create":
@@ -341,11 +387,33 @@ def post(action, body):
                 find(s, gid)["items"] = ids(s, members)
         elif action == "place":  # a group's circle dragged on the canvas
             for gid, (x, y) in (body.get("places") or {body.get("id"): (body.get("x"), body.get("y"))}).items():  # and those it pushed
-                place(s, gid if gid in ("loose", "bin") else find(s, gid)["id"], {"x": x, "y": y})
+                place(s, "loose" if gid == "loose" else find(s, gid)["id"], {"x": x, "y": y})
         else:
             raise ValueError(f"Unknown action: {action}")
         write(s)
         return s
+
+
+def retitle(s, item_id, words):
+    """New words for an item. A search then looks for them, and a text is them, so those two get a new key."""
+    i = next((i for i in s["items"] if i["id"] == item_id and not i.get("gone")), None)
+    if not i:
+        raise ValueError("That isn't on the Shelf any more.")
+    words = words.strip()[:50000] if i["source"] == "TEXT" else " ".join(words.split())[:300]
+    if not words:
+        raise ValueError("It needs some words.")
+    new = {"title": words}
+    if i["source"] == "TEXT":
+        new["key"] = item_of({"text": words})["key"]
+    elif i["source"] == "SEARCH":
+        u = urllib.parse.urlsplit(i["url"])
+        q = dict(urllib.parse.parse_qsl(u.query))
+        q[next(k for k in ("q", "wd", "word") if q.get(k))] = words
+        new["url"] = u._replace(query=urllib.parse.urlencode(q)).geturl()
+        new["key"] = sources.canonical(new["url"])
+    if any(o["key"] == new.get("key") and o is not i and not o.get("gone") for o in s["items"]):
+        raise ValueError("That's already on the Shelf.")
+    i.update(new)
 
 
 def clear(s, picked):

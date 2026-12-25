@@ -526,9 +526,63 @@ make it feel like a letter
             raise AssertionError("took junk as a picture")
         except ValueError:
             pass
+    # New words: a search's link follows, a text gets a new key, a link keeps its own
+    typo = shelf.add([{"url": "https://www.google.com/search?q=no+echo+girhub&udm=2"}, {"text": "a thougt"}, {"url": "https://a.example/typo", "title": "Tpyo"}])["added"]
+    for item_id, words in zip(typo, ("no  echo github ", "a thought\nin two lines", "Typo")):
+        shelf.post("retitle", {"id": item_id, "title": words})
+    fixed = {i["id"]: i for i in shelf.read()["items"]}
+    a, b, c = (fixed[n] for n in typo)
+    assert (a["title"], a["url"]) == ("no echo github", "https://www.google.com/search?q=no+echo+github&udm=2")
+    assert b["title"] == "a thought\nin two lines" and (c["title"], c["url"]) == ("Typo", "https://a.example/typo")
+    assert shelf.add([{"url": a["url"]}, {"text": b["title"]}, {"url": c["url"]}]) == {"added": [], "dup": typo}  # found by their new words
+    again = shelf.add([{"url": "https://www.google.com/search?q=no+echo+girhub&udm=2"}])["added"][0]
+    for bad in ({"id": again, "title": "no echo github"}, {"id": again, "title": " "}, {"id": 9999, "title": "x"}):
+        try:
+            shelf.post("retitle", bad)
+            assert False, bad
+        except ValueError:
+            pass
+    shelf.look_up({**c, "title": "Tpyo", "look": ""})  # reworded while its lookup was running
+    assert next(i for i in shelf.read()["items"] if i["id"] == c["id"])["title"] == "Typo"
+
+    # The preview: a site that allows it is left to the browser, one that refuses comes as a copy
+    import email
+    import io
+    def answers(headers, body=b"", code=200):
+        def urlopen(req, **_):
+            r = io.BytesIO(body)
+            r.headers, r.geturl = email.message_from_string(headers + "\n\n"), lambda: "https://a.example/moved?a=1&b=2"
+            if code != 200:
+                raise shelf.urllib.error.HTTPError(req.full_url, code, "no", r.headers, r)
+            return r
+        return urlopen
+    _open = shelf.urllib.request.urlopen
+    top = ('<base href="https://a.example/moved?a=1&amp;b=2" target="_blank"><meta name="referrer" content="no-referrer">'
+           '<style>#js_content{visibility:visible!important;opacity:1!important}</style>')
+    try:
+        for headers, body, code, want in (
+            ("Content-Type: text/html", b"<p>", 200, {}),
+            ("Content-Type: text/html\nX-Frame-Options: DENY", b"<head lang=x><title>T</title></head><header>", 200,
+             {"html": '<head lang=x>' + top + '<title>T</title></head><header>'}),
+            ("Content-Type: text/html\nContent-Security-Policy: default-src 'self'; frame-ancestors 'self' https://a.example", b'<p>x<img data-src="y">', 200,
+             {"html": top + '<p>x<img src="y">'}),
+            ("Content-Type: text/html\nX-Frame-Options: DENY\nContent-Security-Policy: frame-ancestors *", b"<p>", 200, {}),
+            ("Content-Type: application/pdf\nX-Frame-Options: SAMEORIGIN", b"%PDF", 200, {"html": ""}),
+            ("X-Frame-Options: DENY", b"", 403, {"html": ""}),
+            ("Server: x", b"", 429, {"unsure": True}),
+        ):
+            shelf.urllib.request.urlopen = answers(headers, body, code)
+            assert shelf.page(c["id"]) == want, headers
+    finally:
+        shelf.urllib.request.urlopen = _open
+    for bad in (b["id"], 9999):  # a text, and nothing at all
+        try:
+            shelf.page(bad)
+            assert False, bad
+        except ValueError:
+            pass
+
     # The Bin: clearing takes only what is in it, with its pictures and its places in groups
-    shelf.post("place", {"id": "bin", "x": 7, "y": 8})
-    assert shelf.read()["places"]["bin"] == [7, 8]
     before = shelf.read()["items"]
     keep = next(i["id"] for i in before if i["id"] != pic["id"] and not i.get("gone"))
     shelf.post("regroup", {"groups": {"1": [keep, pic["id"]]}})

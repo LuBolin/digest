@@ -108,8 +108,13 @@ What it holds: links (thumbnail and title), web searches (shown as their words),
   link, from before it, or from `[title](link)`. Titles that are links
   themselves (copied from an email or Notes) work too. Other lines become text bubbles, or searches if they end in "- Google Search". A paste with no link in it is one text.
 
-Removed bubbles go to the **Bin**, a circle on the Shelf (on the PC only). Drag one out, or pick it and **Put back**, to keep
-it after all; **Clear bin** deletes what is in it, with its pictures. The history of `shelf-data` still has them.
+Double-click a bubble to open it in a new tab. **Edit** (or F2) changes its words in place; a search then looks for the new words.
+
+On a wide screen, clicking a link shows its page in a **Preview** on the right (the button turns it off). Sites that refuse to be
+shown inside another page, such as GitHub and Steam, appear as a still copy that the worker fetches, so only on the PC.
+
+Removed bubbles go to the **Bin** in the bottom left corner (on the PC only): drag them onto it. Click it to **Put back** what
+you want to keep after all; **Clear bin** deletes the rest, with its pictures. The history of `shelf-data` still has them.
 
 Everything is saved at once; titles and thumbnails are looked up afterwards, one page a second per site. A site that refuses
 leaves the bubble with a name made from its address.

@@ -21,7 +21,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -414,6 +414,19 @@ class Store:
         return self.put(s)
 
 
+TURN = threading.Lock()
+
+
+def in_turn(answer):
+    """One request at a time: no two writes to a file at once. Except a preview, which waits for another site and only reads."""
+    def run(self):
+        if urlparse(self.path).path == "/api/shelf/page":
+            return answer(self)
+        with TURN:
+            return answer(self)
+    return run
+
+
 class Handler(BaseHTTPRequestHandler):
     store = None
     actions = {}  # worker jobs the page can start: name -> fn(body)
@@ -463,6 +476,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Vary", "Origin")
         self.end_headers()
 
+    @in_turn
     def do_GET(self):
         if not self.trusted():
             return self.send(403, {"error": "forbidden"})
@@ -490,6 +504,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, library.state())
             if url.path == "/api/shelf":
                 return self.send(200, shelf.state())
+            if url.path == "/api/shelf/page":
+                return self.send(200, shelf.page(int(parse_qs(url.query).get("id", ["0"])[0])))
             if url.path.startswith("/api/shelf/pics/"):
                 name = url.path.removeprefix("/api/shelf/pics/")
                 f = shelf.DIR / "pics" / name
@@ -513,6 +529,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": str(e)})
         self.send(404, {"error": "not found"})
 
+    @in_turn
     def do_POST(self):
         if not self.trusted() or self.headers.get("Content-Type") != "application/json":
             return self.send(403, {"error": "forbidden"})
@@ -576,8 +593,7 @@ def serve(folder, status=lambda: {}, actions=None):
     Handler.status = staticmethod(status)
     Handler.actions = actions or {}
     try:
-        server = HTTPServer(  # one request at a time: no two writes to a file at once
-            ("127.0.0.1", PORT), Handler)
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     except OSError as e:
         log.error("Sorter not started: port %s is busy (%s)", PORT, e)
         return

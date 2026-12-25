@@ -10,42 +10,37 @@ html, body { height: 100%; overflow: hidden; }
 .space:active { cursor: grabbing; }
 .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 
-.circle { position: absolute; width: 0; height: 0; }
+.circle { position: absolute; left: 0; top: 0; width: 0; height: 0; } /* shelf.js moves these, and the bubbles, with translate */
 .ring { position: absolute; transform: translate(-50%, -50%); border: 2px solid var(--border); border-radius: 50%; background: rgba(42, 39, 35, .72); }
 .circle.loose .ring { border-style: dashed; background: rgba(42, 39, 35, .4); }
 .circle.drop .ring { border-color: var(--accent); background: rgba(183, 134, 96, .12); }
 /* Group names stay about the same size on screen when zoomed out (--lk is the zoom, at most 1) */
-.circle-name { position: absolute; left: 0; transform: translate(-50%, -115%); white-space: nowrap; padding: 4px 16px; border: 1px solid var(--border); border-radius: 999px;
+.circle-name { position: absolute; left: 0; top: 0; transform: translate(-50%, -115%); white-space: nowrap; padding: 4px 16px; border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface); color: var(--accent); font: calc(26px / var(--lk, 1))/1.2 var(--display); cursor: pointer; }
 .circle-name span { color: var(--muted); font: calc(14px / var(--lk, 1)) var(--body); }
 .circle-name[aria-pressed="true"] { border-color: var(--accent); }
-.clear-bin { position: absolute; left: 0; transform: translate(-50%, 15%); white-space: nowrap; padding: 4px 16px; border: 1px solid var(--danger); border-radius: 999px;
-  background: var(--surface); color: var(--danger); font: 700 calc(16px / var(--lk, 1))/1.5 var(--body); cursor: pointer; }
-.clear-bin:disabled { border-color: var(--border); color: var(--muted); cursor: default; }
-.circle.bin:not(.drop) .ring { border-color: rgba(240, 141, 128, .45); }
-.circle.bin .bubble { opacity: .6; }
 .circle-empty { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 180px; margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
 
-/* Words are a one-line pill; a picture is three rows high with its title under it. shelf.js sets the widths */
-.bubble { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--text); font: 700 22px/28px var(--body); cursor: pointer; }
+/* Words are a one-line pill; a picture has its title under it. shelf.js sets the widths */
+.bubble { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--text); font: 700 22px/1.3 var(--body); cursor: pointer; }
 .words, .bubble-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.words { width: 100%; padding: 3px 17px; border: 3px solid var(--accent); border-radius: 999px; background: var(--accent); color: var(--bg); text-align: center; transition: transform .12s, border-color .12s; }
+.words { width: 100%; padding: 9px calc(.8em + 3px); border-radius: 999px; background: var(--accent); color: var(--bg); text-align: center; transition: transform .12s, box-shadow .12s; }
 .has-pic { height: 136px; }
 .bubble-pic { flex: 0 1 136px; min-height: 0; aspect-ratio: 1; border: 3px solid var(--frame); border-radius: 50%; overflow: hidden; background: var(--surface); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); transition: transform .12s, border-color .12s; }
 .bubble-pic img { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .bubble-title { flex: none; text-shadow: 0 1px 3px var(--bg); }
-.bubble:hover > :first-child { transform: scale(1.06); border-color: var(--primary); }
-.bubble[aria-pressed="true"] > :first-child { border-color: var(--text); }
+.bubble > :first-child { --ring: transparent; }
+.bubble:hover > :first-child { --ring: var(--primary); transform: scale(1.06); border-color: var(--ring); }
+.bubble[aria-pressed="true"] > :first-child { --ring: var(--text); border-color: var(--ring); }
+.words { box-shadow: 0 0 0 3px var(--ring); } /* not a border: in the pill's own colour it leaves a thin line at the ends */
+.reword { position: fixed; z-index: 7; padding: 8px 18px; border: 3px solid var(--text); border-radius: 22px; background: var(--accent); color: var(--bg); caret-color: var(--bg); font: 700 18px/1.35 var(--body); text-align: center; resize: none; overflow-y: auto; box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
 .bubble.leaving { visibility: hidden; } /* dragged with the one under the pointer, which shows how many */
 .many { position: absolute; right: 8px; top: -8px; min-width: 28px; padding: 4px 8px; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 14px; font-weight: 700; }
 .space.boxing { cursor: crosshair; }
 .box { position: absolute; border: 1px solid var(--accent); background: rgba(183, 134, 96, .15); pointer-events: none; }
-.circle, .circle .bubble, .circle-name, .clear-bin { transition: translate .18s ease-out; }
-.ring { transition: width .18s ease-out, height .18s ease-out; }
-.circle.held { z-index: 2; transition: none; }
-@media (prefers-reduced-motion: reduce) { .circle, .circle .bubble, .circle-name, .clear-bin, .ring { transition: none; } }
+.circle.held { z-index: 2; }
 .bubble.dragging { z-index: 10; pointer-events: none; opacity: .9; }
-.bubble.dragging > :first-child { transform: scale(1.1); border-color: var(--text); }
+.bubble.dragging > :first-child { --ring: var(--text); transform: scale(1.1); border-color: var(--ring); }
 
 .space-tools { position: fixed; right: 18px; bottom: 22px; z-index: 6; display: flex; gap: 6px; }
 .space-tools .btn-ghost { background: var(--surface); min-width: 40px; justify-content: center; font-size: 16px; }
@@ -54,8 +49,21 @@ html, body { height: 100%; overflow: hidden; }
 .space-notes { position: fixed; left: 18px; top: 84px; z-index: 6; max-width: min(60ch, 70vw); margin: 0; font-size: 13px; color: var(--muted); }
 .space-notes:empty { display: none; }
 
+.bin { position: fixed; left: 18px; bottom: 22px; z-index: 6; width: 60px; height: 60px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--muted); cursor: pointer; transition: transform .15s, color .15s, border-color .15s; }
+.bin .icon { width: 28px; height: 28px; }
+.bin:hover, .bin[aria-expanded="true"] { color: var(--text); border-color: var(--accent); }
+.bin.drop { transform: scale(1.25); color: var(--danger); border-color: var(--danger); }
+#bin-count { position: absolute; right: -4px; top: -4px; min-width: 22px; padding: 2px 6px; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 700; }
+#bin-count:empty { display: none; }
+.bin:not([hidden]) ~ .spanel { bottom: 96px; }
+.bin-list { margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.bin-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bin-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bin-list button { flex: none; }
+.bin-list + .btn-ghost { flex: none; justify-content: center; }
+
 /* What you picked: a card in the corner */
-.spanel { position: fixed; left: 18px; bottom: 22px; z-index: 6; width: min(340px, calc(100vw - 36px)); max-height: calc(100vh - 140px); overflow-y: auto;
+.spanel { position: fixed; left: 18px; bottom: 22px; z-index: 6; width: min(340px, calc(100vw - 36px)); max-height: calc(100vh - 210px); overflow-y: auto;
   display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
 .spanel-x { position: absolute; z-index: 1; top: 8px; right: 8px; width: 34px; min-height: 34px; padding: 0; border-radius: 50%; background: var(--surface); font-size: 22px; color: var(--muted); }
 .spanel-pic { display: block; aspect-ratio: 16 / 9; border-radius: .6rem; overflow: hidden; background: var(--bg); }
@@ -69,9 +77,25 @@ html, body { height: 100%; overflow: hidden; }
 .spanel-meta { font-size: 13px; }
 .spanel-groups { display: flex; flex-wrap: wrap; gap: 6px; }
 .spanel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
-.danger { color: var(--danger); }
+.danger, .btn-ghost.danger { color: var(--danger); }
+
+/* The page behind the picked link, right of the space */
+body { --side: clamp(420px, 44vw, 900px); }
+.preview { position: fixed; right: 18px; top: 84px; bottom: 22px; z-index: 6; width: var(--side); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 1rem; overflow: hidden; background: var(--surface); box-shadow: 0 8px 28px rgba(0, 0, 0, .45); }
+.preview[hidden] { display: none; }
+.preview header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 6px 0 16px; }
+.preview header a { flex: none; max-width: 50%; display: flex; align-items: center; gap: 6px; color: var(--text); font-weight: 700; text-decoration: none; }
+.preview header a:hover { text-decoration: underline; }
+.preview header a span, .preview header .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview header .muted { flex: 1; font-size: 13px; }
+.preview header button { flex: none; width: 36px; padding: 0; font-size: 22px; color: var(--muted); }
+.preview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+body:has(.preview iframe) .spanel-pic { display: none; } /* the preview shows it larger */
+.previewing .space-tools { right: calc(var(--side) + 36px); }
+.previewing .toast { left: calc((100% - var(--side) - 18px) / 2); }
 
 @media (max-width: 999px) {
+  [data-preview] { display: none; }
   body.is-owner #add-form { display: flex !important; order: 3; flex-basis: 100%; } /* the Digest page uses its + button instead */
   .space-notes { top: auto; bottom: 76px; }
   .spanel { bottom: 76px; }

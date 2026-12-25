@@ -1,10 +1,9 @@
 // Shelf page: a space to pan and zoom. Each group is a circle of bubbles (thumbnail + title); one more circle
-// holds what is in no group and, on your PC, another is the Bin. The data is private: it comes from the worker on your PC, where you can also add, move
+// holds what is in no group. The data is private: it comes from the worker on your PC, where you can also add, move
 // and remove, or from the shelf-data repo with this device's token. Circle positions are saved with the data; each
 // bubble's place inside its circle is kept in this browser.
 const S = { items: [], groups: [], places: {}, waiting: [], digested: new Map(), editable: false, locked: "", picked: null,
   sel: new Map(), boxing: false }; // sel: several bubbles, item id -> the circle it was picked in
-const ROW = 48, GAP = 8; // world px: a line of words takes one row, a picture three
 const space = $("space"), world = $("world");
 const itemOf = (id) => S.items.find((i) => i.id === id);
 const groupOf = (id) => S.groups.find((g) => String(g.id) === String(id));
@@ -61,7 +60,7 @@ function setShelf(s) {
   S.items = s.items || [];
   S.groups = s.groups || [];
   S.places = s.places || {};
-  for (const id of S.sel.keys()) if (!itemOf(id)) S.sel.delete(id);
+  for (const id of S.sel.keys()) if (!itemOf(id) || itemOf(id).gone) S.sel.delete(id);
   clearTimeout(S.timer);
   if (S.editable && looking()) S.timer = setTimeout(refresh, 2000); // titles and thumbnails fill in as the PC finds them
 }
@@ -98,7 +97,7 @@ async function edit(action, body) {
 // --- Layout: circles and the bubbles in them, in world px ---
 // Words are one line, as wide as they need up to a limit; a picture has its title under it.
 const ink = document.createElement("canvas").getContext("2d");
-const FONT = '700 22px Lato, "Noto Sans SC", sans-serif'; // as .words in shelf.css
+const FONT = '700 22px Lato, "Noto Sans SC", sans-serif'; // as .words in shelf.css, before its size
 const NAME = '52px "ZCOOL KuaiLe", "Noto Sans SC", sans-serif'; // .circle-name at its largest, zoomed out
 function wordsOf(i) { // a picture without a title needs none
   const image = i.thumb && (i.source === "IMG" || /\.(png|jpe?g|gif|webp|avif)$/i.test(new URL(i.url).pathname));
@@ -110,91 +109,69 @@ function measured(font, words) {
   if (!widths.has(key)) { ink.font = font; widths.set(key, ink.measureText(words).width); }
   return widths.get(key);
 }
-const widthOf = (i) => (i.thumb ? 170 : Math.min(300, Math.ceil(measured(FONT, wordsOf(i).replace(/\s+/g, " "))) + 42)); // 42: the round ends
 
-// A circle is rows of seats that fill from the middle out. A seat is {i, w, side, x, row}; side: rows it takes above and
-// below its own. Seats keep their row and order, so taking one out or putting one in moves only its neighbours.
-const seats = JSON.parse(localStorage.getItem("shelfSeats") || "{}"); // circle -> {item id: [x, row]}
-const reach = (s) => Math.hypot(Math.abs(s.x) + s.w / 2, (Math.abs(s.row) + s.side + 0.5) * ROW); // from the middle to its far corner
-function edges(rows, row, side) { // [left, right] of what these rows hold
-  let l = Infinity, r = -Infinity;
-  for (let k = row - side; k <= row + side; k++) if (rows.has(k)) { l = Math.min(l, rows.get(k)[0]); r = Math.max(r, rows.get(k)[1]); }
-  return l > r ? null : [l, r];
+// Bubbles are soft bodies: each circle pulls its own to the middle, and they push each other off. A body is a box
+// (hx, hy: half its size) with a round edge (rr) about it, so words are a pill and a picture is a rounded square; x, y
+// from the circle's middle. ox, oy: how far it still has to fly in from where it was.
+const GAP = 10, REACH = 2 * (30 + 38 + GAP / 2); // further apart than this from top to bottom, two never touch
+function sizeOf(i) { // w: width; px: size of the words. Few words are big and round, a long title is small
+  if (i.thumb) return { i, w: 170, px: 22, hx: 47, hy: 30, rr: 38 + GAP / 2 };
+  const wide = measured(FONT, wordsOf(i).replace(/\s+/g, " ")), px = Math.round(Math.max(20, Math.min(38, 22 * Math.sqrt(130 / wide))));
+  const half = Math.round(px * 0.65) + 9, w = Math.max(2 * half, Math.min(320, Math.ceil((wide * px) / 22 + 1.6 * px) + 8)); // as the padding in shelf.css
+  return { i, w, px, hx: w / 2 - half, hy: 0, rr: half + GAP / 2 };
 }
-function sit(rows, s) {
-  for (let k = s.row - s.side; k <= s.row + s.side; k++) {
-    const [l, r] = rows.get(k) || [Infinity, -Infinity];
-    rows.set(k, [Math.min(l, s.x - s.w / 2), Math.max(r, s.x + s.w / 2)]);
-  }
-  return s;
-}
-// Close the gaps: every seat as near the middle as its row and order allow
-function settle(list) {
-  for (let n = 0; n < 8; n++) { // once is nearly always enough; a picture ties three rows together
-    const rows = new Map();
-    const next = [...list].sort((a, b) => Math.abs(a.x) - Math.abs(b.x)).map((s) => {
-      const e = edges(rows, s.row, s.side);
-      return sit(rows, { ...s, x: !e ? 0 : s.x < 0 ? e[0] - GAP - s.w / 2 : e[1] + GAP + s.w / 2 });
-    });
-    const was = new Map(list.map((s) => [s.i.id, s.x]));
-    list = next;
-    if (next.every((s) => Math.abs(s.x - was.get(s.i.id)) < 0.5)) break;
-  }
-  return list;
-}
-// The row end that keeps the circle smallest
-function nearest(rows, s) {
-  let best = null;
-  for (let n = 0; !best || (n + s.side + 0.5) * ROW < best.d; n++) { // rows further out can't be nearer
-    for (const row of n ? [-n, n] : [0]) {
-      const e = edges(rows, row, s.side);
-      for (const x of e ? [e[1] + GAP + s.w / 2, e[0] - GAP - s.w / 2] : [0]) {
-        const d = reach({ ...s, x, row });
-        if (!best || d < best.d) best = { d, x, row };
-      }
-    }
-  }
-  return { ...s, x: best.x, row: best.row };
-}
-const seatOf = (i) => ({ i, w: widthOf(i), side: i.thumb ? 1 : 0 });
-// Room for a guest right where it is: what it touches moves aside, and what that touches
-function part(list, guest) {
-  const out = [];
-  for (const way of [1, -1]) {
-    const rows = new Map();
-    sit(rows, guest);
-    for (const s of list.filter((s) => (s.x >= guest.x) === way > 0).sort((a, b) => way * (a.x - b.x))) {
-      const e = edges(rows, s.row, s.side);
-      const x = !e ? s.x : way > 0 ? Math.max(s.x, e[1] + GAP + s.w / 2) : Math.min(s.x, e[0] - GAP - s.w / 2);
-      if (x !== s.x) sit(rows, { ...s, x }); // what didn't move pushes nothing
-      out.push({ ...s, x });
-    }
-  }
-  return [...out, guest];
-}
-// The circle's seats. While dragging: without the ids in `out`; nothing is remembered.
-function arrange(c, out) {
-  const mine = (seats[c.key] ||= {});
-  const all = c.items.filter((i) => !out?.has(i.id)).map((i) => ({ ...seatOf(i), x: mine[i.id]?.[0], row: mine[i.id]?.[1] }));
-  let list = settle(all.filter((s) => s.row !== undefined));
-  if (out) return list;
-  const rows = new Map();
-  for (const s of list) sit(rows, s);
-  for (const s of all) if (s.row === undefined) list.push(sit(rows, nearest(rows, s)));
-  for (let n = 0; n < 60 && list.length > 1; n++) { // keep it round: the furthest out moves in when there is clearly room
-    const far = list.reduce((a, b) => (reach(b) > reach(a) ? b : a)), rest = settle(list.filter((s) => s !== far)), held = new Map();
-    for (const s of rest) sit(held, s);
-    const better = nearest(held, far);
-    if (reach(better) > reach(far) - ROW) break;
-    list = [...rest, better];
-  }
-  list = settle(list);
-  for (const s of list) mine[s.i.id] = [Math.round(s.x), s.row];
-  return list;
-}
-const radius = (list) => Math.max(110, ...list.map((s) => reach(s) + 30));
+const spots = JSON.parse(localStorage.getItem("shelfSpots") || "{}"); // circle -> {item id: [x, y]}, as last seen here
+const rooms = new Map(); // circle key -> what is on screen of it: bodies, x, y, r; kept between redraws
 
-// Circles that overlap push each other apart, the smaller one more. Names (above) and Clear bin (below) need room too.
+function bump(bodies, still) { // one round of pushing; returns the deepest overlap it found
+  let worst = 0;
+  bodies.sort((a, b) => a.y - b.y);
+  for (let n = 0; n < bodies.length; n++) for (let m = n + 1; m < bodies.length; m++) {
+    const a = bodies[n], b = bodies[m], dx = b.x - a.x, dy = b.y - a.y;
+    if (dy > REACH) break;
+    const fx = Math.abs(dx) - a.hx - b.hx, fy = Math.abs(dy) - a.hy - b.hy; // between the boxes; the round edges come on top
+    const sx = dx < 0 ? -1 : 1, sy = dy < 0 || (!dy && a.i.id > b.i.id) ? -1 : 1, far = Math.hypot(Math.max(fx, 0), Math.max(fy, 0));
+    const [ux, uy, d] = far ? [(sx * Math.max(fx, 0)) / far, (sy * Math.max(fy, 0)) / far, far] : fx > fy ? [sx, 0, fx] : [(0.7 * dx) / (a.hx + b.hx), sy, fy]; // one above the other: also a little sideways, so no towers
+    const deep = a.rr + b.rr - d;
+    if (deep <= 0) continue;
+    worst = Math.max(worst, deep);
+    const share = a === still ? 0 : b === still ? 1 : 0.5;
+    a.x -= ux * deep * share; a.y -= uy * deep * share;
+    b.x += ux * deep * (1 - share); b.y += uy * deep * (1 - share);
+  }
+  return worst;
+}
+const cap = (v) => Math.max(-30, Math.min(30, v));
+function step(c) { // one frame of a circle; false once it has come to rest
+  const all = [...c.bodies.values(), ...(c.guest ? [c.guest] : [])];
+  let flying = false, sx = 1, sy = 1, area = 0; // pull harder along the longer side, or wide pills stack into a tower
+  for (const b of all) { sx += b.x * b.x; sy += b.y * b.y; area += 4 * (b.hx + b.rr) * (b.hy + b.rr); }
+  const pull = (v) => 0.04 * c.heat * (v < 1 ? 2 * v - 1 : v); // below a half it pushes out instead
+  const room = Math.sqrt(area / 0.8 / Math.PI); // the circle they would fill if packed well
+  const lean = Math.max(0.3, Math.min(3, (sx / sy) ** 1.5));
+  for (const b of all) {
+    if (b === c.guest) continue;
+    const vx = cap(b.x - b.px) * 0.7, vy = cap(b.y - b.py) * 0.7;
+    b.px = b.x; b.py = b.y;
+    b.x += vx - b.x * pull(lean);
+    b.y += vy - b.y * pull(1 / lean);
+    const out = Math.max(0, Math.hypot(b.x, b.y) - room) * 0.15 * c.heat; // sticking out: slide round to where there's room
+    if (Math.abs(b.y) > Math.abs(b.x)) { b.x += b.x < 0 ? -out : out; b.y -= Math.sign(b.y) * out; }
+    else { b.y += b.y < 0 ? -out : out; b.x -= Math.sign(b.x) * out; }
+    b.ox *= 0.84; b.oy *= 0.84;
+    if (Math.hypot(b.ox, b.oy) > 0.5) flying = true; else b.ox = b.oy = 0;
+  }
+  let worst = 0;
+  for (let n = 0; n < 4; n++) worst = bump(all, c.guest);
+  c.heat *= 0.97;
+  if (flying || c.heat > 0.01 || (worst > 0.5 && ++c.late < 300)) return true; // late: too tight to ever come apart
+  c.late = 0;
+  return false;
+}
+function warm(c, heat) { c.heat = Math.max(c.heat, heat); c.awake = true; c.late = 0; }
+const radius = (c) => Math.max(110, ...[...c.bodies.values(), ...(c.guest ? [c.guest] : [])].map((b) => Math.hypot(Math.abs(b.x) + b.hx, Math.abs(b.y) + b.hy) + b.rr + 26));
+
+// Circles that overlap push each other apart, the smaller one more. The names above need room too.
 function push(circles, still) { // still: the key of one that stays put
   for (let round = 0, hit = true; hit && round < 200; round++) {
     hit = false;
@@ -211,31 +188,105 @@ function push(circles, still) { // still: the key of one that stays put
   return circles;
 }
 
-function layout() {
+// The circles and their bodies as the data has them now. `from`: item id -> where it shows, in world px, to fly in from.
+function layout(from) {
   const inGroup = new Set(S.groups.flatMap((g) => g.items));
-  const circles = [{ key: "loose", name: "Not in a group", items: S.items.filter((i) => !i.gone && !inGroup.has(i.id)) },
-    ...S.groups.map((g) => ({ key: String(g.id), name: g.name, items: live(g.items) })),
-    ...(S.editable ? [{ key: "bin", name: "Bin", items: S.items.filter((i) => i.gone) }] : [])];
-  let x = null, y = 0;
-  for (const c of circles) {
-    c.items.sort((a, b) => b.added.localeCompare(a.added)); // newest in the middle
-    c.seats = arrange(c);
-    c.r = radius(c.seats);
-    c.wide = Math.max(c.r, measured(NAME, `${c.name} ${c.items.length}`) / 2 + 20); // a small circle can be narrower than its name
-    const saved = S.places[c.key];
-    if (saved) [c.x, c.y] = saved;
-    else { // not placed yet: in a row to the right of the one before
-      c.x = x === null ? 0 : x + c.r;
-      c.y = y;
+  const all = [{ key: "loose", name: "Not in a group", items: S.items.filter((i) => !i.gone && !inGroup.has(i.id)) },
+    ...S.groups.map((g) => ({ key: String(g.id), name: g.name, items: live(g.items) }))];
+  for (const key of rooms.keys()) if (!all.some((c) => c.key === key)) rooms.delete(key);
+  let before = null;
+  return all.map((now) => {
+    const c = rooms.get(now.key) || { bodies: new Map(), heat: 0, late: 0 }, isNew = !rooms.has(now.key);
+    rooms.set(now.key, Object.assign(c, now, { guest: null, held: null }));
+    c.items.sort((a, b) => b.added.localeCompare(a.added)); // newest in the middle, at first
+    const ids = new Set(c.items.map((i) => i.id));
+    for (const id of c.bodies.keys()) if (!ids.has(id)) { c.bodies.delete(id); warm(c, 0.4); }
+    let area = 0;
+    for (const b of c.bodies.values()) area += 4 * (b.hx + b.rr) * (b.hy + b.rr);
+    for (const [n, i] of c.items.entries()) {
+      const size = sizeOf(i), old = c.bodies.get(i.id), spot = spots[c.key]?.[i.id], at = !isNew && from.get(i.id);
+      if (old) {
+        if (old.w !== size.w || old.hy !== size.hy) warm(c, 0.3);
+        Object.assign(old, size);
+        continue;
+      }
+      let x, y, ox = 0, oy = 0;
+      if (at) {
+        [x, y] = [at[0] - c.x, at[1] - c.y];
+        const k = Math.min(1, (c.r - 40) / (Math.hypot(x, y) || 1)); // from outside, it comes in at the edge
+        [ox, oy, x, y] = [x - x * k, y - y * k, x * k, y * k];
+        warm(c, 0.5);
+      } else if (spot) {
+        [x, y] = spot;
+        warm(c, 0);
+      } else { // nowhere yet: a spiral outwards, like seeds in a sunflower
+        area += 4 * (size.hx + size.rr) * (size.hy + size.rr);
+        const r = Math.sqrt(area / Math.PI);
+        [x, y] = [1.2 * r * Math.cos(n * 2.4), (r / 1.2) * Math.sin(n * 2.4)];
+        warm(c, 1);
+      }
+      c.bodies.set(i.id, { ...size, x, y, px: x, py: y, ox, oy });
     }
-    x = c.x + c.r + 80;
-    y = c.y;
+    if (isNew) { for (let n = 0; n < 400 && c.awake; n++) c.awake = step(c); }
+    const r = radius(c), saved = S.places[c.key];
+    [c.bx, c.by] = saved || (before ? [before.bx + before.wide + r + 80, before.by] : [0, 0]); // not placed yet: right of the one before
+    c.wide = r;
+    before = c;
+    return c;
+  });
+}
+// Where the circles are heading: their saved places, pushed apart as they grow
+function aim(over) {
+  for (const c of circles) {
+    c.goal = radius(c);
+    c.wide = Math.max(c.goal, measured(NAME, `${c.name} ${c.items.length}`) / 2 + 20); // a small circle can be narrower than its name
   }
-  if (S.items.length) { // forget the places of what is gone for good
-    for (const mine of Object.values(seats)) for (const id of Object.keys(mine)) if (!itemOf(+id)) delete mine[id];
-    localStorage.setItem("shelfSeats", JSON.stringify(seats));
+  const to = push(circles.map((c) => ({ key: c.key, x: c.held?.[0] ?? c.bx, y: c.held?.[1] ?? c.by, r: c.goal, wide: c.wide })), over?.key);
+  for (const [n, c] of circles.entries()) [c.tx, c.ty] = [to[n].x, to[n].y];
+}
+
+// --- Motion: runs only until everything has come to rest ---
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let ticking = 0, lastTick = 0;
+function wake() {
+  if (still.matches) { for (let n = 0; n < 200 && advance(); n++); paint(); rested(); }
+  else ticking ||= requestAnimationFrame(tick);
+}
+function tick(now) {
+  ticking = 0;
+  const due = now - lastTick > 13; // the same speed on a 144 Hz screen
+  const busy = due ? advance() : true;
+  if (due) { lastTick = now; paint(); }
+  if (busy) wake(); else rested();
+}
+function advance() {
+  let busy = false;
+  for (const c of circles) if (c.awake) { c.moved = true; c.awake = step(c); busy ||= c.awake; }
+  aim(gesture?.over);
+  for (const c of circles) {
+    const to = c.held ? { x: c.held[0], y: c.held[1], r: c.goal } : { x: c.tx, y: c.ty, r: c.goal };
+    for (const k of ["x", "y", "r"]) {
+      const d = to[k] - c[k];
+      if (c.held && k !== "r" || still.matches || Math.abs(d) < 0.3) c[k] = to[k];
+      else { c[k] += d * 0.2; busy = true; }
+    }
   }
-  return push(circles);
+  return busy;
+}
+function paint(all) {
+  for (const c of circles) {
+    c.section.style.translate = `${c.x}px ${c.y}px`;
+    c.ring.style.width = c.ring.style.height = `${2 * c.r}px`;
+    c.title.style.translate = `0px ${-c.r}px`;
+    if (all || c.moved) for (const [id, b] of c.bodies) c.els.get(id).style.translate = `${b.x + b.ox}px ${b.y + b.oy}px`;
+    c.moved = false;
+  }
+}
+function rested() {
+  if (!S.items.length) return; // not loaded, or locked: keep what is remembered
+  for (const key of Object.keys(spots)) delete spots[key];
+  for (const c of circles) spots[c.key] = Object.fromEntries([...c.bodies].map(([id, b]) => [id, [Math.round(b.x), Math.round(b.y)]]));
+  localStorage.setItem("shelfSpots", JSON.stringify(spots));
 }
 
 // --- Pictures: private too, so an <img> can't point at them. Fetched a few at a time into blob URLs; a device with a
@@ -276,22 +327,32 @@ function img(name, alt = "") {
 }
 
 let circles = [];
+const dropped = new Map(); // item id -> where it was let go, in world px
 function render() {
-  const was = new Map(); // where everything shows now, to glide from there
-  if (view) for (const el of world.querySelectorAll(".bubble, .circle > *")) {
-    const p = el.getBoundingClientRect(), at = [...toWorld(p.x + p.width / 2, p.y + p.height / 2), p.width / view.k];
-    was.set(partOf(el), at);
-    if (el.classList.contains("dragging")) was.set(+el.dataset.id, at);
-  }
-  circles = layout();
-  world.innerHTML = circles.map((c) => `<section class="circle ${groupOf(c.key) ? "" : c.key}" data-key="${c.key}" style="left:${c.x}px;top:${c.y}px">
-    <div class="ring" style="width:${2 * c.r}px;height:${2 * c.r}px"></div>
-    <button type="button" class="circle-name" data-group="${c.key}" style="top:${-c.r}px"${S.picked === `g${c.key}` ? ' aria-pressed="true"' : ""}>${esc(c.name)} <span>${c.items.length}</span></button>
-    ${c.seats.map((s) => bubble(s, c)).join("")}
-    ${c.items.length ? "" : `<p class="circle-empty">${c.key === "loose" ? empty() : c.key === "bin" ? "Drag bubbles here to remove them." : S.editable ? "Drag bubbles here." : "Empty."}</p>`}
-    ${c.key === "bin" ? `<button type="button" class="clear-bin" data-clear-bin style="top:${c.r}px"${c.items.length ? "" : " disabled"}>Clear bin</button>` : ""}
+  const from = new Map();
+  for (const c of circles) for (const [id, b] of c.bodies) from.set(id, [c.x + b.x + b.ox, c.y + b.y + b.oy]);
+  for (const [id, at] of dropped) from.set(id, at);
+  dropped.clear();
+  circles = layout(from);
+  aim();
+  for (const c of circles) if (c.x === undefined) [c.x, c.y, c.r] = [c.tx, c.ty, c.goal];
+  world.innerHTML = circles.map((c) => `<section class="circle ${c.key === "loose" ? "loose" : ""}" data-key="${c.key}">
+    <div class="ring"></div>
+    <button type="button" class="circle-name" data-group="${c.key}"${S.picked === `g${c.key}` ? ' aria-pressed="true"' : ""}>${esc(c.name)} <span>${c.items.length}</span></button>
+    ${c.items.map((i) => bubble(i, c)).join("")}
+    ${c.items.length ? "" : `<p class="circle-empty">${c.key === "loose" ? empty() : S.editable ? "Drag bubbles here." : "Empty."}</p>`}
   </section>`).join("");
-  glide(was);
+  for (const [n, c] of circles.entries()) {
+    c.section = world.children[n];
+    [c.ring, c.title] = c.section.children;
+    c.els = new Map([...c.section.querySelectorAll(".bubble")].map((el) => [+el.dataset.id, el]));
+  }
+  paint(true);
+  wake();
+  const gone = S.items.filter((i) => i.gone).length;
+  $("bin").hidden = !S.editable;
+  $("bin").setAttribute("aria-label", `Bin: ${count(gone)}`);
+  $("bin-count").textContent = gone || "";
   $("notes").innerHTML = [
     S.editable && looking() && `Looking up ${count(looking(), "link", "links")}…`,
     S.waiting.length && `${S.waiting.length} waiting for your PC: ${S.waiting.slice(0, 5).map(esc).join(", ")}${S.waiting.length > 5 ? "…" : ""}`,
@@ -301,34 +362,12 @@ function render() {
   renderPanel();
 }
 
-const partOf = (el) => (el.dataset.id ? `${el.dataset.from}:${el.dataset.id}` : `${el.parentNode.dataset.key} ${el.classList[0]}`);
-function glide(was) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const how = { duration: 300, easing: "ease-out" }, moves = [];
-  for (const el of world.querySelectorAll(".bubble, .circle > *")) { // measure them all first, then start
-    const old = was.get(+el.dataset.id) || was.get(partOf(el));
-    if (!old) continue;
-    const p = el.getBoundingClientRect(), [x, y] = toWorld(p.x + p.width / 2, p.y + p.height / 2);
-    if (Math.hypot(old[0] - x, old[1] - y) > 1) moves.push([el, { translate: [`${old[0] - x}px ${old[1] - y}px`, "0px 0px"] }]);
-    const size = [`${old[2]}px`, `${p.width / view.k}px`];
-    if (el.className === "ring" && size[0] !== size[1]) moves.push([el, { width: size, height: size }]);
-  }
-  for (const [el, frames] of moves) el.animate(frames, how);
-}
-function shown(c) { // a circle's elements
-  if (!c.shown) {
-    const section = world.querySelector(`.circle[data-key="${c.key}"]`);
-    c.shown = { section, bubbles: new Map([...section.querySelectorAll(".bubble")].map((el) => [+el.dataset.id, el])) };
-  }
-  return c.shown;
-}
-
 const empty = () => (S.locked ? `${S.locked}<br><button type="button" class="btn" data-token>Set up token</button>`
   : S.items.some((i) => !i.gone) ? "Everything is in a group." : "Nothing here yet. Paste links, text or pictures, or send videos here from Sort.");
 
-function bubble({ i, w, x, row }, c) {
+function bubble(i, c) {
   const on = S.sel.size ? S.sel.has(i.id) : S.picked === `i${i.id}`, words = esc(wordsOf(i));
-  return `<button type="button" class="bubble${i.thumb ? " has-pic" : ""}" data-id="${i.id}" data-from="${c.key}" style="left:${x}px;top:${row * ROW}px;width:${w}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
+  return `<button type="button" class="bubble${i.thumb ? " has-pic" : ""}" data-id="${i.id}" data-from="${c.key}" style="width:${sizeOf(i).w}px;font-size:${sizeOf(i).px}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
     ${i.thumb ? `<span class="bubble-pic">${img(i.thumb)}</span>${words && `<span class="bubble-title">${words}</span>`}` : `<span class="words">${words}</span>`}</button>`;
 }
 
@@ -337,13 +376,12 @@ function renderPanel() {
   const el = $("panel");
   const kind = S.picked?.[0], id = S.picked?.slice(1);
   if (S.sel.size) {
-    const binned = [...S.sel.keys()].every((id) => itemOf(id).gone);
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Clear the selection">×</button>
       <p class="eyebrow">Selected</p><h2 class="spanel-name">${count(S.sel.size)}</h2>
       <p class="muted">Drag any of them into a circle to move them all.</p>
       <div class="spanel-tools"><button type="button" class="btn-ghost" data-group-them>New group with ${S.sel.size === 1 ? "it" : "them"}</button>
-        ${binned ? `<button type="button" class="btn-ghost" data-restore>Put back</button>` : `<button type="button" class="link-btn danger" data-trash>Remove</button>`}</div>`;
-  } else if (kind === "i" && itemOf(+id)) {
+        <button type="button" class="link-btn danger" data-trash>Remove</button></div>`;
+  } else if (kind === "i" && itemOf(+id) && !itemOf(+id).gone) {
     const i = itemOf(+id), n = S.digested.get(i.key);
     const pic = i.image || i.thumb, link = (cls, inner) => (i.url ? `<a class="${cls}" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${inner}</a>` : `<div class="${cls}">${inner}</div>`);
     const groups = S.groups.filter((g) => g.items.includes(i.id));
@@ -354,33 +392,107 @@ function renderPanel() {
       <p class="muted spanel-meta">${meta}</p>
       ${groups.length ? `<p class="spanel-groups">${groups.map((g) => `<span class="chip">${esc(g.name)}</span>`).join("")}</p>` : ""}
       <div class="spanel-tools">
+        ${S.editable ? `<button type="button" class="btn-ghost" data-edit>Edit</button>` : ""}
         ${i.url ? `<a class="btn" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">Open ${ICON.out}</a>` : ""}
-        ${n ? `<a class="btn-ghost" href="../#/e/${n}">Digested</a>` : S.editable && !i.gone && !KIND[i.source] ? `<button type="button" class="btn-ghost" data-digest>Digest it</button>` : ""}
-        ${!S.editable ? "" : i.gone ? `<button type="button" class="btn-ghost" data-restore>Put back</button>` : `<button type="button" class="link-btn danger" data-trash>Remove</button>`}
+        ${n ? `<a class="btn-ghost" href="../#/e/${n}">Digested</a>` : S.editable && !KIND[i.source] ? `<button type="button" class="btn-ghost" data-digest>Digest it</button>` : ""}
+        ${S.editable ? `<button type="button" class="link-btn danger" data-trash>Remove</button>` : ""}
       </div>`;
   } else if (kind === "g" && circles.some((c) => c.key === id)) {
     const c = circles.find((c) => c.key === id);
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
-      <p class="eyebrow">${id === "bin" ? "Removed" : "Group"}</p><h2 class="spanel-name">${esc(c.name)}</h2>
+      <p class="eyebrow">Group</p><h2 class="spanel-name">${esc(c.name)}</h2>
       <p class="muted">${count(c.items.length)}${S.editable ? " · drag the name to move the circle" : ""}</p>
       <div class="spanel-tools"><button type="button" class="btn-ghost" data-show>Zoom to it</button>
         ${S.editable && groupOf(id) ? `<button type="button" class="link-btn" data-rename>Rename</button><button type="button" class="link-btn danger" data-delete>Delete group</button>` : ""}</div>`;
+  } else if (S.picked === "bin" && S.editable) {
+    const gone = S.items.filter((i) => i.gone);
+    el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
+      <h2 class="spanel-name">Bin</h2>
+      ${gone.length ? `<ul class="bin-list">${gone.map((i) => `<li><span title="${esc(nameOf(i).slice(0, 300))}">${esc(nameOf(i).slice(0, 160))}</span><button type="button" class="link-btn" data-restore="${i.id}">Put back</button></li>`).join("")}</ul>
+      <button type="button" class="btn-ghost danger" data-clear-bin>Clear bin</button>` : `<p class="muted">Empty. Drag bubbles onto the bin to remove them.</p>`}`;
   } else {
     S.picked = null;
     el.hidden = true;
-    return;
   }
-  el.hidden = false;
+  if (S.picked || S.sel.size) el.hidden = false;
+  $("bin").setAttribute("aria-expanded", S.picked === "bin");
+  preview();
 }
+
+// --- The preview: on a wide screen, the page behind the picked link shows on the right ---
+const wide = matchMedia("(min-width: 1000px)");
+let previewing = localStorage.getItem("shelfPreview") !== "off", shown = "", previewTimer;
+const room = () => ($("preview").hidden ? innerWidth : $("preview").offsetLeft); // the width left for the space
+// The address a site gives for showing it inside another page, where it has one
+function embed(i) {
+  const [kind, id, part = "p1"] = i.key.split(":"), u = new URL(i.url);
+  if (kind === "YT") return `https://www.youtube.com/embed/${id}`;
+  if (kind === "BILI") return `https://player.bilibili.com/player.html?autoplay=0&p=${part.slice(1)}&${/^av/i.test(id) ? `aid=${id.slice(2)}` : `bvid=${id}`}`;
+  if (kind === "X") return `https://platform.twitter.com/embed/Tweet.html?theme=dark&id=${id}`;
+  if (i.source !== "SEARCH" || !/(^|\.)google\./.test(u.hostname)) return "";
+  u.searchParams.set("igu", 1);
+  u.searchParams.set("newwindow", 1); // results open in a new tab: most sites refuse to show in here
+  return u.href;
+}
+function preview() {
+  const i = previewing && wide.matches && !S.sel.size && S.picked?.[0] === "i" ? itemOf(+S.picked.slice(1)) : null;
+  const url = i?.url ? safeUrl(i.url) : "";
+  if (url === shown) return;
+  shown = url;
+  clearTimeout(previewTimer);
+  if (url) previewTimer = setTimeout(openPreview, $("preview").hidden ? 350 : 0, i, url); // not under the second click of a double-click
+  else {
+    $("preview").hidden = true;
+    $("preview").querySelector("iframe")?.remove();
+    document.body.classList.remove("previewing");
+  }
+}
+async function openPreview(i, url) {
+  const box = $("preview"), note = $("preview-note"), frame = document.createElement("iframe");
+  box.hidden = false;
+  document.body.classList.add("previewing");
+  box.querySelector("iframe")?.remove();
+  $("preview-link").href = url;
+  $("preview-link").innerHTML = `<span>${esc(new URL(url).hostname.replace(/^www\./, ""))}</span> ${ICON.out}`;
+  note.textContent = "Loading…";
+  uncover(i.id);
+  const src = embed(i);
+  let page = {}; // the worker knows whether the site refuses; without it, just try
+  if (!src && S.editable) page = await fetch(`${LOCAL}/api/shelf/page?id=${i.id}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  if (shown !== url) return; // another bubble was picked meanwhile
+  if (page.html === "") { note.textContent = "This site doesn't allow previews."; return; }
+  frame.title = nameOf(i).slice(0, 300);
+  // Never allow-top-navigation: a site could replace the Shelf. The still copy runs no scripts at all.
+  frame.setAttribute("sandbox", `allow-popups allow-popups-to-escape-sandbox${page.html ? "" : " allow-scripts allow-same-origin allow-forms"}`);
+  frame.allow = "fullscreen; encrypted-media; picture-in-picture";
+  frame.onload = () => { note.textContent = page.html ? "Still copy: this site doesn't allow live previews" : page.unsure ? "If it stays blank, open it in a tab" : ""; };
+  if (page.html) frame.srcdoc = page.html; else frame.src = src || url;
+  box.append(frame);
+}
+// Slides the space so the preview doesn't cover the bubble
+function uncover(id) {
+  const at = world.querySelector(`.bubble[data-id="${id}"]`)?.getBoundingClientRect();
+  const over = at ? at.right + 24 - room() : 0;
+  if (over <= 0) return;
+  world.style.transition = "transform .25s";
+  setTimeout(() => { world.style.transition = ""; }, 300);
+  view.x -= over;
+  apply();
+}
+$("preview").addEventListener("click", (ev) => ev.target.closest("[data-close]") && pick(null));
+wide.addEventListener("change", preview);
 
 $("panel").addEventListener("click", async (ev) => {
   const kind = S.picked?.[0], id = S.picked?.slice(1);
   if (ev.target.closest("[data-close]")) return pick(null);
   if (ev.target.closest("[data-group-them]")) return newGroup(new Map(S.sel));
-  const on = !!ev.target.closest("[data-trash]");
-  if (on || ev.target.closest("[data-restore]")) await trash(S.sel.size ? [...S.sel.keys()] : [+id], on);
+  if (ev.target.closest("[data-clear-bin]")) return clearBin();
+  const back = ev.target.closest("[data-restore]");
+  if (back) await trash([+back.dataset.restore], false);
+  else if (ev.target.closest("[data-trash]")) await trash(S.sel.size ? [...S.sel.keys()] : [+id], true);
   else if (kind === "i") {
     const i = itemOf(+id);
+    if (ev.target.closest("[data-edit]")) reword(i);
     if (ev.target.closest("[data-digest]")) {
       try {
         const d = await localPost("/api/lib/link", { url: i.url, title: i.title });
@@ -402,11 +514,53 @@ $("panel").addEventListener("click", async (ev) => {
 });
 
 const called = (ids) => (ids.length > 1 ? count(ids.length) : nameOf(itemOf(ids[0])).slice(0, 80));
+// Change a bubble's words, in a box right over it. Enter or a click elsewhere saves, Esc doesn't.
+function reword(i, words = i.title || (i.source === "IMG" ? "" : nameOf(i))) {
+  const bubble = world.querySelector(`.bubble[data-id="${i.id}"]`), at = (bubble.querySelector(".words, .bubble-title") || bubble).getBoundingClientRect();
+  const box = document.createElement("textarea"), old = i.title;
+  box.className = "reword";
+  box.setAttribute("aria-label", "Words of this bubble");
+  box.value = words;
+  box.rows = 1;
+  document.body.append(box);
+  const size = () => { // as wide as the words, then as high
+    const w = Math.min(innerWidth - 24, 560, Math.max(at.width, 200, measured(FONT, box.value) * (18 / 22) + 60));
+    box.style.width = `${w}px`;
+    box.style.height = "0";
+    box.style.height = `${Math.min(innerHeight / 2, box.scrollHeight + 6)}px`; // 6: its border
+    box.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, at.x + at.width / 2 - w / 2))}px`;
+    box.style.top = `${Math.max(12, Math.min(innerHeight - box.offsetHeight - 12, at.y + at.height / 2 - box.offsetHeight / 2))}px`;
+  };
+  size();
+  box.focus();
+  let open = true;
+  const close = async (save) => {
+    if (!open) return;
+    open = false;
+    const title = box.value.trim();
+    box.remove();
+    if (!save || !title || title === words.trim() && title === (old || title)) return;
+    if (await edit("retitle", { id: i.id, title })) toast(`Changed to: ${title.slice(0, 80)}`, old ? () => edit("retitle", { id: i.id, title: old }) : null);
+    else if (itemOf(i.id)) reword(itemOf(i.id), title); // not saved: what was typed is still there
+  };
+  box.addEventListener("input", size);
+  box.addEventListener("blur", () => {
+    if (document.activeElement?.tagName === "IFRAME") setTimeout(() => box.focus()); // the preview took it while loading
+    else if (document.hasFocus()) close(true); // not when switching to another window
+  });
+  box.addEventListener("keydown", (ev) => {
+    if (ev.isComposing) return; // Enter picks the characters while typing Chinese
+    if (ev.key === "Enter" && !(ev.shiftKey && i.source === "TEXT")) { ev.preventDefault(); close(true); }
+    else if (ev.key === "Escape") close(false);
+  });
+  space.addEventListener("wheel", () => close(true), { once: true }); // it would no longer be over its bubble
+}
+$("bin").addEventListener("click", () => pick(S.picked === "bin" ? null : "bin"));
 // Into the Bin (on), or back to where it was
 async function trash(all, on) {
   const ids = all.filter((id) => !!itemOf(id).gone !== on), what = called(ids);
   if (!(await edit("trash", { ids, on }))) return;
-  pick(null);
+  if (S.picked !== "bin") pick(null);
   toast(`${on ? "Removed" : "Put back"}: ${what}`, () => edit("trash", { ids, on: !on }));
 }
 async function clearBin() {
@@ -451,19 +605,19 @@ function zoomAt(cx, cy, factor) {
   apply();
 }
 function frame(x0, y0, x1, y1, maxK = 1.2) {
-  const w = innerWidth, h = innerHeight, top = 90; // under the header
+  const w = room(), h = innerHeight, top = 90; // under the header
   const k = Math.min(maxK, Math.max(0.08, Math.min(w / (x1 - x0), (h - top) / (y1 - y0)) * 0.9));
   view = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: top + (h - top) / 2 - ((y0 + y1) / 2) * k };
   apply();
 }
 function fit() {
   if (!circles.length) return;
-  frame(Math.min(...circles.map((c) => c.x - c.r)), Math.min(...circles.map((c) => c.y - c.r - 60)),
-    Math.max(...circles.map((c) => c.x + c.r)), Math.max(...circles.map((c) => c.y + c.r + (c.key === "bin" ? 60 : 0))));
+  frame(Math.min(...circles.map((c) => c.tx - c.goal)), Math.min(...circles.map((c) => c.ty - c.goal - 60)),
+    Math.max(...circles.map((c) => c.tx + c.goal)), Math.max(...circles.map((c) => c.ty + c.goal)));
 }
 function showCircle(key) {
   const c = circles.find((c) => c.key === key);
-  if (c) frame(c.x - c.r, c.y - c.r - 60, c.x + c.r, c.y + c.r, 1.5);
+  if (c) frame(c.tx - c.goal, c.ty - c.goal - 60, c.tx + c.goal, c.ty + c.goal, 1.5);
 }
 
 space.addEventListener("wheel", (ev) => {
@@ -473,9 +627,16 @@ space.addEventListener("wheel", (ev) => {
 document.querySelector(".space-tools").addEventListener("click", (ev) => {
   const z = ev.target.closest("[data-zoom]")?.dataset.zoom;
   if (z === "fit") fit();
-  else if (z) zoomAt(innerWidth / 2, innerHeight / 2, z === "in" ? 1.4 : 1 / 1.4);
+  else if (z) zoomAt(room() / 2, innerHeight / 2, z === "in" ? 1.4 : 1 / 1.4);
   if (ev.target.closest("[data-new-group]")) newGroup();
   if (ev.target.closest("[data-select]")) boxing(!S.boxing);
+  const eye = ev.target.closest("[data-preview]");
+  if (eye) {
+    previewing = !previewing;
+    localStorage.setItem("shelfPreview", previewing ? "on" : "off");
+    eye.setAttribute("aria-pressed", previewing);
+    preview();
+  }
 });
 function boxing(on) {
   S.boxing = on;
@@ -484,46 +645,33 @@ function boxing(on) {
 }
 async function newGroup(bubbles) {
   const name = prompt("Group name");
-  const [x, y] = toWorld(innerWidth / 2, innerHeight / 2);
+  const [x, y] = toWorld(room() / 2, innerHeight / 2);
   if (!name || !name.trim()) return;
   const s = await edit("create", { name, x, y });
   if (!s) return;
   const g = s.groups.at(-1);
   if (bubbles) await move(bubbles, String(g.id));
-  const c = circles.find((c) => c.key === String(g.id)), sx = c.x * view.k + view.x, sy = c.y * view.k + view.y;
-  if (sx < 0 || sy < 90 || sx > innerWidth || sy > innerHeight) fit(); // pushed off screen by the circles already there
+  const c = circles.find((c) => c.key === String(g.id)), sx = c.tx * view.k + view.x, sy = c.ty * view.k + view.y;
+  if (sx < 0 || sy < 90 || sx > room() || sy > innerHeight) fit(); // pushed off screen by the circles already there
 }
 
-// While something is dragged the rest makes room; nothing is saved until it's dropped.
-function makeRoom(g, wx, wy) { // bubbles: their rows close up, and the circle under the pointer opens a gap
-  const over = circleAt(wx, wy), lead = seatOf(itemOf(+g.el.dataset.id));
-  g.room = null;
-  const grown = circles.map((c) => {
-    const out = new Set([...g.bubbles].filter(([, from]) => from === c.key || c === over).map(([id]) => id));
-    let now = out.size ? arrange(c, out) : c.seats;
-    if (c === over) {
-      const used = now.map((s) => s.row), row = Math.round((wy - c.y) / ROW);
-      now = g.room = part(now, { ...lead, x: wx - c.x, row: used.length ? Math.max(Math.min(...used) - 1, Math.min(Math.max(...used) + 1, row)) : 0 });
-    }
-    const { section, bubbles } = shown(c);
-    const home = (c.home ||= new Map(c.seats.map((s) => [s.i.id, s])));
-    for (const s of now) if (home.has(s.i.id) && s.i.id !== lead.i.id) bubbles.get(s.i.id).style.translate = `${s.x - home.get(s.i.id).x}px 0px`;
-    const r = Math.max(c.r, radius(now));
-    Object.assign(section.querySelector(".ring").style, { width: `${2 * r}px`, height: `${2 * r}px` });
-    section.querySelector(".circle-name").style.translate = `0px ${c.r - r}px`;
-    if (c.key === "bin") section.querySelector(".clear-bin").style.translate = `0px ${r - c.r}px`;
-    section.classList.toggle("drop", c === over && [...g.bubbles.values()].some((from) => from !== c.key));
-    return { ...c, r, wide: Math.max(c.wide, r) };
-  });
-  step(push(grown, over?.key));
+// A dragged bubble pushes the others in the circle under it, as one of them that only follows the pointer.
+function carry(g, wx, wy, binned) {
+  const over = binned ? null : circleAt(wx, wy, g.radii);
+  if (over !== g.over) {
+    if (g.over) { g.over.guest = null; warm(g.over, 0.3); }
+    g.over = over;
+    for (const c of circles) c.section.classList.toggle("drop", c === over && [...g.bubbles.values()].some((from) => from !== c.key));
+  }
+  $("bin").classList.toggle("drop", binned);
+  g.el.style.translate = `${wx}px ${wy}px`;
+  if (over) {
+    over.guest = Object.assign(over.guest || sizeOf(itemOf(+g.el.dataset.id)), { x: wx - over.x, y: wy - over.y });
+    warm(over, 0.25);
+  }
+  wake();
 }
-function step(now) {
-  for (const [n, c] of circles.entries()) shown(c).section.style.translate = `${now[n].x - c.x}px ${now[n].y - c.y}px`;
-}
-function makeWay(g, dx, dy) { // a circle: the others step aside
-  g.now = push(circles.map((c) => (c.key === g.key ? { ...c, x: c.x + dx, y: c.y + dy } : { ...c })));
-  step(g.now.map((c, n) => (c.key === g.key ? { x: circles[n].x + dx, y: circles[n].y + dy } : c)));
-}
+const onBin = (ev) => { const r = $("bin").getBoundingClientRect(); return ev.clientX > r.left - 12 && ev.clientX < r.right + 12 && ev.clientY > r.top - 12 && ev.clientY < r.bottom + 12; };
 
 // Pointers: one moves the view (or, on your PC, drags a circle by its name, bubbles into another circle, or a box
 // around bubbles with Select or Shift); two pinch.
@@ -571,8 +719,11 @@ space.addEventListener("pointermove", (ev) => {
       world.append(gesture.el);
       if (gesture.bubbles.size > 1) gesture.el.insertAdjacentHTML("beforeend", `<span class="many">${gesture.bubbles.size}</span>`);
       for (const el of world.querySelectorAll(".circle .bubble")) el.classList.toggle("leaving", gesture.bubbles.get(+el.dataset.id) === el.dataset.from);
+      gesture.radii = new Map(circles.map((c) => [c.key, c.r + 20])); // a circle grows round what is held over it, not after it
+      for (const [id, key] of gesture.bubbles) { rooms.get(key).bodies.delete(id); warm(rooms.get(key), 0.4); }
     } else if (gesture.type === "circle") {
       gesture.el.classList.add("held");
+      gesture.at = [rooms.get(gesture.key).x, rooms.get(gesture.key).y];
     } else if (gesture.type === "box") {
       gesture.el = document.createElement("div");
       gesture.el.className = "box";
@@ -584,14 +735,13 @@ space.addEventListener("pointermove", (ev) => {
     const [x0, y0] = gesture.start;
     Object.assign(gesture.el.style, { left: `${Math.min(x0, ev.clientX)}px`, top: `${Math.min(y0, ev.clientY)}px`, width: `${Math.abs(ev.clientX - x0)}px`, height: `${Math.abs(ev.clientY - y0)}px` });
   }
-  else if (gesture.type === "circle") makeWay(gesture, (ev.clientX - gesture.start[0]) / view.k, (ev.clientY - gesture.start[1]) / view.k);
-  else if (gesture.type === "bubble") {
-    const [wx, wy] = toWorld(ev.clientX, ev.clientY);
-    Object.assign(gesture.el.style, { left: `${wx}px`, top: `${wy}px` });
-    makeRoom(gesture, wx, wy);
+  else if (gesture.type === "circle") {
+    rooms.get(gesture.key).held = [gesture.at[0] + (ev.clientX - gesture.start[0]) / view.k, gesture.at[1] + (ev.clientY - gesture.start[1]) / view.k];
+    wake();
   }
+  else if (gesture.type === "bubble") carry(gesture, ...toWorld(ev.clientX, ev.clientY), onBin(ev));
 });
-const circleAt = (wx, wy) => circles.find((c) => Math.hypot(wx - c.x, wy - c.y) < c.r);
+const circleAt = (wx, wy, radii) => circles.find((c) => Math.hypot(wx - c.x, wy - c.y) < Math.min(c.r, radii.get(c.key)));
 
 function endGesture(ev) {
   if (!pointers.delete(ev.pointerId) || !gesture) return;
@@ -599,11 +749,13 @@ function endGesture(ev) {
   const rest = [...pointers.values()][0];
   gesture = rest ? { type: "pan", start: rest, last: rest } : null; // pinch down to one finger: keep panning
   if (!moved || g.type === "pinch" || g.type === "pan") return;
-  if (g.type === "circle") edit("place", { places: Object.fromEntries(g.now.map((c) => [c.key, [c.x, c.y]])) });
+  if (g.type === "circle") placed(g);
   else if (g.type === "bubble") {
-    const to = circleAt(...toWorld(ev.clientX, ev.clientY))?.key || "loose";
-    for (const s of g.room || []) seats[to][s.i.id] = [s.x, s.row]; // it stays where it was dropped
-    move(g.bubbles, to);
+    const at = toWorld(ev.clientX, ev.clientY), binned = ev.type === "pointerup" && onBin(ev);
+    let n = 0;
+    for (const id of g.bubbles.keys()) dropped.set(id, [at[0] + 9 * Math.sqrt(n) * Math.cos(n * 2.4), at[1] + 9 * Math.sqrt(n) * Math.sin(n++ * 2.4)]); // several burst out from here
+    $("bin").classList.remove("drop");
+    move(g.bubbles, binned ? "bin" : circleAt(...at, g.radii)?.key || "loose");
   }
   else if (g.type === "box") {
     const box = g.el.getBoundingClientRect();
@@ -618,46 +770,49 @@ function endGesture(ev) {
     if (S.sel.size) boxing(false); // next: drag them
   }
 }
+async function placed(g) { // the circle settles where there is room, and so do those it pushed
+  aim();
+  const old = S.places;
+  S.places = Object.fromEntries(circles.map((c) => [c.key, [Math.round(c.tx), Math.round(c.ty)]]));
+  for (const c of circles) [c.held, c.bx, c.by] = [null, ...S.places[c.key]];
+  wake();
+  if (!(await edit("place", { places: S.places }))) { S.places = old; render(); }
+}
 space.addEventListener("pointerup", endGesture);
 space.addEventListener("pointercancel", (ev) => { moved = false; gesture?.type === "box" && gesture.el?.remove(); endGesture(ev); render(); });
 
 // Clicks pick: a bubble or a circle's name shows in the panel; empty space clears it. A drag isn't a click.
 space.addEventListener("click", (ev) => {
   if (moved) return;
-  if (ev.target.closest("[data-clear-bin]")) return clearBin();
   const b = ev.target.closest(".bubble"), name = ev.target.closest(".circle-name");
   if (b && S.editable && (ev.shiftKey || S.boxing)) return toggle(b);
   pick(b ? `i${b.dataset.id}` : name ? `g${name.dataset.group}` : null);
 });
 space.addEventListener("dblclick", (ev) => {
   const b = ev.target.closest(".bubble");
-  if (b && itemOf(+b.dataset.id).url) window.open(safeUrl(itemOf(+b.dataset.id).url), "_blank", "noopener");
+  const i = b && itemOf(+b.dataset.id);
+  if (i?.url) window.open(safeUrl(i.url), "_blank", "noopener");
+  else if (i && S.editable) reword(i); // nothing to open: change its words
 });
 
-// Bubbles (id -> circle each came from) dropped into a circle, or on empty space: out of their groups. From the Bin,
-// a bubble goes only where it was dropped, not back to its old groups as well.
+// Bubbles (id -> circle each came from) dropped into a circle, or on empty space: out of their groups.
 async function move(bubbles, to) {
-  const groups = {}, before = {}, binned = [...bubbles.keys()].filter((id) => itemOf(id).gone);
-  if (to === "bin") return binned.length === bubbles.size ? render() : trash([...bubbles.keys()], true);
+  const groups = {}, before = {};
+  if (to === "bin") return trash([...bubbles.keys()], true);
   for (const g of S.groups) {
     const key = String(g.id);
     const now = new Set(g.items);
     for (const [id, from] of bubbles) {
       if (key === to) now.add(id);
-      else if (key === from || from === "bin") now.delete(id);
+      else if (key === from) now.delete(id);
     }
     if (now.size !== g.items.length) { groups[key] = [...now]; before[key] = g.items; }
   }
-  const regroup = Object.keys(groups).length;
-  if (!regroup && !binned.length) return render(); // back where they were
-  if (regroup && !(await edit("regroup", { groups }))) return;
-  if (binned.length && !(await edit("trash", { ids: binned, on: false }))) return;
+  if (!Object.keys(groups).length) return render(); // it stays in its circle, where it was dropped
+  if (!(await edit("regroup", { groups }))) return;
   pick(null);
   const what = called([...bubbles.keys()]);
-  toast(to !== "loose" ? `Moved to ${groupOf(to).name}: ${what}` : binned.length ? `Put back: ${what}` : `Taken out of the group: ${what}`, async () => {
-    if (binned.length) await edit("trash", { ids: binned, on: true });
-    if (regroup) await edit("regroup", { groups: before });
-  });
+  toast(to === "loose" ? `Taken out of the group: ${what}` : `Moved to ${groupOf(to).name}: ${what}`, () => edit("regroup", { groups: before }));
 }
 
 // --- Adding: the box, a paste or a drop anywhere on the page ---
@@ -742,11 +897,15 @@ addEventListener("drop", (ev) => {
 addEventListener("keydown", (ev) => {
   if (ev.target.closest?.("input, textarea, select, dialog") || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (ev.key === "Escape") { boxing(false); pick(null); }
-  else if (ev.key === "+" || ev.key === "=") zoomAt(innerWidth / 2, innerHeight / 2, 1.4);
-  else if (ev.key === "-") zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.4);
+  else if (ev.key === "F2" && S.editable && S.picked?.[0] === "i") { ev.preventDefault(); reword(itemOf(+S.picked.slice(1))); }
+  else if (ev.key === "+" || ev.key === "=") zoomAt(room() / 2, innerHeight / 2, 1.4);
+  else if (ev.key === "-") zoomAt(room() / 2, innerHeight / 2, 1 / 1.4);
   else if (ev.key === "0") fit();
 });
-addEventListener("focus", () => gesture || load());
+let inPreview = false; // coming back from the preview is no reason to reload: it would redraw the button being pressed
+addEventListener("blur", () => { inPreview = document.activeElement?.tagName === "IFRAME"; });
+addEventListener("focus", () => { if (!gesture && !inPreview) load(); inPreview = false; });
+document.querySelector("[data-preview]").setAttribute("aria-pressed", previewing);
 addEventListener("token", load);
 if (view) apply();
 Promise.all([FONT, NAME].map((f) => document.fonts.load(f))).catch(() => {}).then(load); // widths are measured with it
