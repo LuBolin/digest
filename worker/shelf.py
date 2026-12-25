@@ -331,6 +331,42 @@ def page(item_id):
     return {"html": text and text[:at] + base + text[at:]}
 
 
+# --- Auto-sort ---
+
+def assign():
+    """Where the AI would put what is in no group yet: {"placed": [[item id, group]], "new": [{"id": "new1", "name"}]}, group being
+    a group's id or that of a new one, as text. Nothing is saved: the page shows it to confirm."""
+    import summarize  # late: pulls in the AI CLIs only when a job runs
+
+    s = state()
+    known = {i["id"]: i for i in s["items"] if not i.get("gone") and (i["title"] or i["url"])}  # a picture with no title says nothing
+    grouped = {n for g in s["groups"] for n in g["items"]}
+    loose = [i for n, i in known.items() if n not in grouped]
+    if not loose:
+        raise RuntimeError("Nothing left to sort.")
+
+    def line(i):
+        words = " ".join((i["title"] or i["url"]).split())[:200]
+        site = urllib.parse.urlsplit(i["url"]).hostname if i["url"] and i["source"] != "SEARCH" else i["source"].lower()
+        return f"{words} ({site})"
+    groups = "\n".join(f"Group {g['id']}: {g['name']}\n" + "\n".join(f"  - {line(known[n])}" for n in g["items"][-40:] if n in known) for g in s["groups"])
+    found = summarize.assign_items(groups, "\n".join(f"#{i['id']}: {line(i)}" for i in loose), os.environ.get("DIGEST_MODEL", ""))
+    asked, real = {i["id"] for i in loose}, {g["id"] for g in s["groups"]}
+    picks, new = {p.item: str(p.group) for p in found.placements if p.item in asked and p.group in real}, []
+    named = {g["name"].lower(): str(g["id"]) for g in s["groups"]}
+    for g in found.new_groups:
+        items = [n for n in dict.fromkeys(g.items) if n in asked and n not in picks]
+        name = " ".join(g.name.split())[:40]
+        if not name or len(items) < 2:
+            continue
+        if name.lower() not in named:  # else it is one of the reader's own after all
+            named[name.lower()] = f"new{len(new) + 1}"
+            new.append({"id": named[name.lower()], "name": name})
+        picks.update(dict.fromkeys(items, named[name.lower()]))
+    log.info("Auto-sort: placed %d of %d, %d new groups", len(picks), len(loose), len(new))
+    return {"placed": [[n, g] for n, g in picks.items()], "new": new}
+
+
 # --- Edits from the Shelf page; each returns the new state ---
 
 def ids(s, values):
@@ -355,6 +391,9 @@ def post(action, body):
     if action == "image":
         res = add_image(str(body.get("data", "")), body.get("name") or "")
         return {**state(), "result": {**res, "bad": 0}}
+    if action == "assign":
+        library.start("assign", assign)  # the page polls /api/shelf/job
+        return library.jobs["assign"]
     with library.EDIT_LOCK:
         s = read()
         if action == "trash":  # on: remove from the shelf; off: Undo
@@ -370,21 +409,18 @@ def post(action, body):
         elif action == "clear":  # the Bin, for good: only what the page showed in it, and only if still there
             return clear(s, set(ids(s, body.get("ids", []))))
         elif action == "create":
-            name = library.clean_name(body.get("name"))
-            if any(g["name"].lower() == name.lower() for g in s["groups"]):
-                raise ValueError(f"There's already a group called {name}.")
-            gid = max((g["id"] for g in s["groups"]), default=0) + 1
-            s["groups"].append({"id": gid, "name": name, "items": []})
-            if "x" in body:
-                place(s, gid, body)
+            create(s, body)
         elif action == "rename":
             find(s, body.get("id"))["name"] = library.clean_name(body.get("name"))
         elif action == "delete":
-            s["groups"] = [g for g in s["groups"] if g["id"] != body.get("id")]
-            s.get("places", {}).pop(str(body.get("id")), None)
+            delete(s, body.get("id"))
         elif action == "regroup":  # bubbles moved, or Undo: the new members of each group that changed
             for gid, members in body["groups"].items():
                 find(s, gid)["items"] = ids(s, members)
+            for g in body.get("new", []):  # Auto-sort's new groups, confirmed; drop: Undo of that
+                create(s, g)["items"] = ids(s, g["items"])
+            for gid in body.get("drop", []):
+                delete(s, gid)
         elif action == "place":  # a group's circle dragged on the canvas
             for gid, (x, y) in (body.get("places") or {body.get("id"): (body.get("x"), body.get("y"))}).items():  # and those it pushed
                 place(s, "loose" if gid == "loose" else find(s, gid)["id"], {"x": x, "y": y})
@@ -428,6 +464,22 @@ def clear(s, picked):
         (DIR / "pics" / name).unlink(missing_ok=True)
     log.info("Shelf: cleared %d from the Bin", len(out))
     return s
+
+
+def create(s, body):
+    name = library.clean_name(body.get("name"))
+    if any(g["name"].lower() == name.lower() for g in s["groups"]):
+        raise ValueError(f"There's already a group called {name}.")
+    g = {"id": max((g["id"] for g in s["groups"]), default=0) + 1, "name": name, "items": []}
+    s["groups"].append(g)
+    if "x" in body:
+        place(s, g["id"], body)
+    return g
+
+
+def delete(s, gid):
+    s["groups"] = [g for g in s["groups"] if g["id"] != gid]
+    s.get("places", {}).pop(str(gid), None)
 
 
 def place(s, gid, body):

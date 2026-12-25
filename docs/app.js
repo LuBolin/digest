@@ -463,11 +463,11 @@ function renderBoard() {
   const busy = state.jobs.suggest?.state === "running";
   let html = `<div class="entry-head board-head"><h1>Groups</h1>${state.editable
     ? `<div class="group-tools"><button type="button" class="btn" data-new-group>New group</button><button type="button" class="link-btn" data-suggest ${busy ? "disabled" : ""}>${busy ? "Suggesting…" : "Suggest a group"}</button></div>` : ""}</div>`;
-  html += `<div class="board">` + col("none", `<span class="bcol-name">Not in a group</span>`, loose, "Everything is in a group.") +
+  html += `<div class="board">` + col("none", `<span class="bcol-name">Unsorted</span>`, loose, "Everything is in a group.") +
     state.lib.groups.map((g) => col(g.id, `<a class="bcol-name" href="#/g/${g.id}" title="Open the digest">${esc(g.name)}</a>`,
       g.entries.map(itemOf).filter(Boolean), state.editable ? "Drop entries here." : "Empty.")).join("") +
     (state.editable ? `<button type="button" class="bcol bcol-new" data-new-group>${ICON.plus} New group</button>` : "") + `</div>`;
-  if (state.editable) html += `<p class="hint">Drag a card to another group to move it, or onto Not in a group to take it out.</p>`;
+  if (state.editable) html += `<p class="hint">Drag a card to another group to move it, or onto Unsorted to take it out.</p>`;
   $("entry").innerHTML = html;
 }
 

@@ -3,10 +3,13 @@
 // and remove, or from the shelf-data repo with this device's token. Circle positions are saved with the data; each
 // bubble's place inside its circle is kept in this browser.
 const S = { items: [], groups: [], places: {}, waiting: [], digested: new Map(), editable: false, locked: "", picked: null,
-  sel: new Map(), boxing: false }; // sel: several bubbles, item id -> the circle it was picked in
+  sel: new Map(), boxing: false, // sel: several bubbles, item id -> the circle it was picked in
+  draft: new Map(JSON.parse(localStorage.getItem("shelfDraft") || "[]")), // item id -> the circle Auto-sort put it in, not saved yet
+  fresh: JSON.parse(localStorage.getItem("shelfFresh") || "[]"), sorting: false }; // new groups it suggests: {id: "new1", name, items: [], at}
 const space = $("space"), world = $("world");
 const itemOf = (id) => S.items.find((i) => i.id === id);
-const groupOf = (id) => S.groups.find((g) => String(g.id) === String(id));
+const allGroups = () => (S.editable ? [...S.groups, ...S.fresh] : S.groups);
+const groupOf = (id) => allGroups().find((g) => String(g.id) === String(id));
 const KIND = { SEARCH: "Search", TEXT: "Text", IMG: "Picture" }; // besides the sites in common.js
 function nameOf(i) {
   if (i.title || !i.url) return i.title || KIND[i.source];
@@ -60,6 +63,9 @@ function setShelf(s) {
   S.items = s.items || [];
   S.groups = s.groups || [];
   S.places = s.places || {};
+  if (S.editable) for (const [id, key] of S.draft) { // removed, or sorted elsewhere, meanwhile
+    if (!itemOf(id) || itemOf(id).gone || !groupOf(key) || S.groups.some((g) => g.items.includes(id))) S.draft.delete(id);
+  }
   for (const id of S.sel.keys()) if (!itemOf(id) || itemOf(id).gone) S.sel.delete(id);
   clearTimeout(S.timer);
   if (S.editable && looking()) S.timer = setTimeout(refresh, 2000); // titles and thumbnails fill in as the PC finds them
@@ -190,9 +196,14 @@ function push(circles, still) { // still: the key of one that stays put
 
 // The circles and their bodies as the data has them now. `from`: item id -> where it shows, in world px, to fly in from.
 function layout(from) {
-  const inGroup = new Set(S.groups.flatMap((g) => g.items));
-  const all = [{ key: "loose", name: "Not in a group", items: S.items.filter((i) => !i.gone && !inGroup.has(i.id)) },
-    ...S.groups.map((g) => ({ key: String(g.id), name: g.name, items: live(g.items) }))];
+  const draft = S.editable ? [...S.draft] : [];
+  const inGroup = new Set([...S.groups.flatMap((g) => g.items), ...draft.map(([id]) => id)]);
+  const all = [{ key: "loose", name: "Unsorted", items: S.items.filter((i) => !i.gone && !inGroup.has(i.id)) },
+    ...allGroups().map((g) => ({ key: String(g.id), name: g.name, items: live([...g.items, ...draft.filter(([, key]) => key === String(g.id)).map(([id]) => id)]) }))];
+  for (const { key, name } of all) { // a suggested group that was just saved: the same circle under its new id
+    const [was, c] = rooms.has(key) ? [] : [...rooms].find(([k, c]) => k.startsWith("new") && c.name === name && !all.some((o) => o.key === k)) || [];
+    if (c) { rooms.delete(was); rooms.set(key, c); }
+  }
   for (const key of rooms.keys()) if (!all.some((c) => c.key === key)) rooms.delete(key);
   let before = null;
   return all.map((now) => {
@@ -228,7 +239,7 @@ function layout(from) {
       c.bodies.set(i.id, { ...size, x, y, px: x, py: y, ox, oy });
     }
     if (isNew) { for (let n = 0; n < 400 && c.awake; n++) c.awake = step(c); }
-    const r = radius(c), saved = S.places[c.key];
+    const r = radius(c), saved = S.places[c.key] || groupOf(c.key)?.at;
     [c.bx, c.by] = saved || (before ? [before.bx + before.wide + r + 80, before.by] : [0, 0]); // not placed yet: right of the one before
     c.wide = r;
     before = c;
@@ -333,10 +344,12 @@ function render() {
   for (const c of circles) for (const [id, b] of c.bodies) from.set(id, [c.x + b.x + b.ox, c.y + b.y + b.oy]);
   for (const [id, at] of dropped) from.set(id, at);
   dropped.clear();
+  S.fresh = S.fresh.filter((g) => [...S.draft.values()].includes(g.id)); // nothing left in it
   circles = layout(from);
   aim();
+  for (const g of S.fresh) g.at ??= [rooms.get(g.id).tx, rooms.get(g.id).ty];
   for (const c of circles) if (c.x === undefined) [c.x, c.y, c.r] = [c.tx, c.ty, c.goal];
-  world.innerHTML = circles.map((c) => `<section class="circle ${c.key === "loose" ? "loose" : ""}" data-key="${c.key}">
+  world.innerHTML = circles.map((c) => `<section class="circle ${c.key === "loose" ? "loose" : c.key.startsWith("new") ? "fresh" : ""}" data-key="${c.key}">
     <div class="ring"></div>
     <button type="button" class="circle-name" data-group="${c.key}"${S.picked === `g${c.key}` ? ' aria-pressed="true"' : ""}>${esc(c.name)} <span>${c.items.length}</span></button>
     ${c.items.map((i) => bubble(i, c)).join("")}
@@ -358,16 +371,21 @@ function render() {
     S.waiting.length && `${S.waiting.length} waiting for your PC: ${S.waiting.slice(0, 5).map(esc).join(", ")}${S.waiting.length > 5 ? "…" : ""}`,
   ].filter(Boolean).join("<br>");
   $("where").textContent = S.editable ? "Editing on this PC" : "";
-  for (const el of document.querySelectorAll("[data-new-group], [data-select]")) el.hidden = !S.editable;
+  for (const el of document.querySelectorAll("[data-new-group], [data-select], [data-auto]")) el.hidden = !S.editable;
+  localStorage.setItem("shelfDraft", JSON.stringify([...S.draft]));
+  localStorage.setItem("shelfFresh", JSON.stringify(S.fresh));
+  $("review").hidden = !S.editable || !S.draft.size;
+  $("review-text").textContent = `${count(S.draft.size)} placed${S.fresh.length ? `, ${count(S.fresh.length, "new group", "new groups")}` : ""}. Drag any to adjust.`;
+  autoButton();
   renderPanel();
 }
 
 const empty = () => (S.locked ? `${S.locked}<br><button type="button" class="btn" data-token>Set up token</button>`
-  : S.items.some((i) => !i.gone) ? "Everything is in a group." : "Nothing here yet. Paste links, text or pictures, or send videos here from Sort.");
+  : S.items.some((i) => !i.gone) ? "Everything is sorted." : "Nothing here yet. Paste links, text or pictures, or send videos here from Sort.");
 
 function bubble(i, c) {
   const on = S.sel.size ? S.sel.has(i.id) : S.picked === `i${i.id}`, words = esc(wordsOf(i));
-  return `<button type="button" class="bubble${i.thumb ? " has-pic" : ""}" data-id="${i.id}" data-from="${c.key}" style="width:${sizeOf(i).w}px;font-size:${sizeOf(i).px}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
+  return `<button type="button" class="bubble${i.thumb ? " has-pic" : ""}${S.draft.get(i.id) === c.key ? " fresh" : ""}" data-id="${i.id}" data-from="${c.key}" style="width:${sizeOf(i).w}px;font-size:${sizeOf(i).px}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
     ${i.thumb ? `<span class="bubble-pic">${img(i.thumb)}</span>${words && `<span class="bubble-title">${words}</span>`}` : `<span class="words">${words}</span>`}</button>`;
 }
 
@@ -384,7 +402,7 @@ function renderPanel() {
   } else if (kind === "i" && itemOf(+id) && !itemOf(+id).gone) {
     const i = itemOf(+id), n = S.digested.get(i.key);
     const pic = i.image || i.thumb, link = (cls, inner) => (i.url ? `<a class="${cls}" href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${inner}</a>` : `<div class="${cls}">${inner}</div>`);
-    const groups = S.groups.filter((g) => g.items.includes(i.id));
+    const groups = allGroups().filter((g) => g.items.includes(i.id) || S.draft.get(i.id) === String(g.id));
     const meta = [KIND[i.source] || label(i.source), i.duration ? mmss(i.duration) : "", i.author].filter(Boolean).map(esc).join(" · ");
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
       ${pic ? link(`spanel-pic${i.image ? " whole" : ""}`, img(pic, i.title)) : ""}
@@ -400,7 +418,7 @@ function renderPanel() {
   } else if (kind === "g" && circles.some((c) => c.key === id)) {
     const c = circles.find((c) => c.key === id);
     el.innerHTML = `<button type="button" class="link-btn spanel-x" data-close aria-label="Close">×</button>
-      <p class="eyebrow">Group</p><h2 class="spanel-name">${esc(c.name)}</h2>
+      <p class="eyebrow">${c.key.startsWith("new") ? "Suggested group" : "Group"}</p><h2 class="spanel-name">${esc(c.name)}</h2>
       <p class="muted">${count(c.items.length)}${S.editable ? " · drag the name to move the circle" : ""}</p>
       <div class="spanel-tools"><button type="button" class="btn-ghost" data-show>Zoom to it</button>
         ${S.editable && groupOf(id) ? `<button type="button" class="link-btn" data-rename>Rename</button><button type="button" class="link-btn danger" data-delete>Delete group</button>` : ""}</div>`;
@@ -506,12 +524,78 @@ $("panel").addEventListener("click", async (ev) => {
     if (ev.target.closest("[data-show]")) showCircle(id);
     else if (ev.target.closest("[data-rename]")) {
       const name = prompt("Rename group", g.name);
-      if (name && name.trim()) edit("rename", { id: g.id, name });
+      if (!name || !name.trim()) return;
+      if (S.fresh.includes(g)) { g.name = name.trim().replace(/\s+/g, " ").slice(0, 40); render(); }
+      else edit("rename", { id: g.id, name });
+    } else if (ev.target.closest("[data-delete]") && S.fresh.includes(g)) { // only a suggestion: its bubbles go back to Unsorted
+      for (const [i, key] of S.draft) if (key === g.id) S.draft.delete(i);
+      render();
     } else if (ev.target.closest("[data-delete]") && confirm(`Delete the group "${g.name}"? Its bubbles stay on the Shelf.`)) {
       edit("delete", { id: g.id }).then((ok) => ok && pick(null));
     }
   }
 });
+
+// --- Auto-sort: the AI's choices are only a draft, with a bright border, until you confirm them ---
+function autoButton() {
+  const el = document.querySelector("[data-auto]");
+  el.textContent = S.sorting ? "Sorting…" : "Auto-sort";
+  el.disabled = S.sorting || S.draft.size || !circles[0].items.length;
+}
+async function autoSort() {
+  S.sorting = true;
+  autoButton();
+  try {
+    let job = await localPost("/api/shelf/assign", {}); // one already running, from before a refresh, goes on
+    while (job.state === "running") {
+      await new Promise((done) => setTimeout(done, 1500));
+      job = await (await fetch(`${LOCAL}/api/shelf/job`)).json();
+    }
+    if (job.state !== "done") throw new Error(job.message || "The worker restarted. Try again.");
+    while (gesture) await new Promise((done) => setTimeout(done, 200)); // redrawing now would drop what is being dragged
+    S.draft = new Map(job.result.placed);
+    S.fresh = job.result.new.map((g) => ({ ...g, items: [] }));
+    setShelf({ items: S.items, groups: S.groups, places: S.places }); // drops what you sorted yourself meanwhile
+    toast(S.draft.size ? `Placed ${S.draft.size} of ${S.draft.size + circles[0].items.filter((i) => !S.draft.has(i.id)).length}. The rest stay Unsorted.` : "The AI wasn't sure where any of them go.");
+  } catch (e) {
+    toast(`Not sorted: ${failure(e)}`);
+  }
+  S.sorting = false;
+  render();
+  if (S.draft.size) fit();
+}
+$("review").addEventListener("click", async (ev) => {
+  const draft = new Map(S.draft), fresh = S.fresh;
+  if (ev.target.closest("[data-cancel]")) {
+    S.draft.clear();
+    render();
+    toast(`Put back: ${count(draft.size)}`, () => { [S.draft, S.fresh] = [draft, fresh]; setShelf({ items: S.items, groups: S.groups, places: S.places }); render(); });
+  } else if (ev.target.closest("[data-confirm]")) {
+    const groups = {}, before = {}, old = new Set(S.groups.map((g) => g.id));
+    for (const [id, key] of draft) {
+      if (key.startsWith("new")) continue;
+      before[key] ??= groupOf(key).items;
+      (groups[key] ??= [...before[key]]).push(id);
+    }
+    const made = fresh.map((g) => asNew(g, [...draft].filter(([, key]) => key === g.id).map(([id]) => id)));
+    const s = await edit("regroup", { groups, new: made });
+    if (s) toast(`Sorted: ${count(draft.size)}`, () => edit("regroup", { groups: before, drop: s.groups.map((g) => g.id).filter((id) => !old.has(id)) }));
+  }
+});
+
+const asNew = (g, items) => ({ name: g.name, items, x: rooms.get(g.id).tx, y: rooms.get(g.id).ty });
+// Bubbles from saved groups dropped into a suggested one: such moves save at once, so the group has to exist from now on
+async function moveIntoFresh(bubbles, g) {
+  const groups = {};
+  for (const [id, from] of bubbles) groups[from] = (groups[from] || groupOf(from).items).filter((n) => n !== id);
+  const s = await edit("regroup", { groups, new: [asNew(g, [...bubbles.keys()])] });
+  if (!s) return;
+  const made = s.groups.at(-1);
+  for (const [id, key] of S.draft) if (key === g.id) S.draft.set(id, String(made.id)); // the AI's own still wait for Confirm
+  pick(null);
+  render();
+  toast(`Saved the group ${made.name} with: ${called([...bubbles.keys()])}`);
+}
 
 const called = (ids) => (ids.length > 1 ? count(ids.length) : nameOf(itemOf(ids[0])).slice(0, 80));
 // Change a bubble's words, in a box right over it. Enter or a click elsewhere saves, Esc doesn't.
@@ -594,6 +678,7 @@ let saveTimer;
 function apply() {
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   world.style.setProperty("--lk", Math.min(1, Math.max(0.5, view.k))); // names stay readable when zoomed out, without swamping
+  world.style.setProperty("--edge", `${Math.max(4, Math.min(12, 2.2 / view.k))}px`); // Auto-sort's border, visible from afar
   document.querySelector(".zoom-level").textContent = `${Math.round(view.k * 100)}%`;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem("shelfView", JSON.stringify(view)), 300);
@@ -605,7 +690,7 @@ function zoomAt(cx, cy, factor) {
   apply();
 }
 function frame(x0, y0, x1, y1, maxK = 1.2) {
-  const w = room(), h = innerHeight, top = 90; // under the header
+  const w = room(), h = innerHeight, top = $("review").hidden ? 90 : 150; // under the header, and the Auto-sort bar
   const k = Math.min(maxK, Math.max(0.08, Math.min(w / (x1 - x0), (h - top) / (y1 - y0)) * 0.9));
   view = { k, x: w / 2 - ((x0 + x1) / 2) * k, y: top + (h - top) / 2 - ((y0 + y1) / 2) * k };
   apply();
@@ -629,6 +714,7 @@ document.querySelector(".space-tools").addEventListener("click", (ev) => {
   if (z === "fit") fit();
   else if (z) zoomAt(room() / 2, innerHeight / 2, z === "in" ? 1.4 : 1 / 1.4);
   if (ev.target.closest("[data-new-group]")) newGroup();
+  if (ev.target.closest("[data-auto]")) autoSort();
   if (ev.target.closest("[data-select]")) boxing(!S.boxing);
   const eye = ev.target.closest("[data-preview]");
   if (eye) {
@@ -775,6 +861,7 @@ async function placed(g) { // the circle settles where there is room, and so do 
   const old = S.places;
   S.places = Object.fromEntries(circles.map((c) => [c.key, [Math.round(c.tx), Math.round(c.ty)]]));
   for (const c of circles) [c.held, c.bx, c.by] = [null, ...S.places[c.key]];
+  for (const g of S.fresh) { g.at = S.places[g.id]; delete S.places[g.id]; } // not on the PC yet
   wake();
   if (!(await edit("place", { places: S.places }))) { S.places = old; render(); }
 }
@@ -799,6 +886,17 @@ space.addEventListener("dblclick", (ev) => {
 async function move(bubbles, to) {
   const groups = {}, before = {};
   if (to === "bin") return trash([...bubbles.keys()], true);
+  if (S.draft.size) { // reviewing Auto-sort: its bubbles, and unsorted ones, wait for Confirm too
+    const rest = new Map();
+    for (const [id, from] of bubbles) {
+      if (from !== "loose" && S.draft.get(id) !== from) rest.set(id, from);
+      else if (to === "loose") S.draft.delete(id);
+      else S.draft.set(id, to);
+    }
+    if (!rest.size) { S.sel.clear(); return render(); }
+    bubbles = rest;
+    if (S.fresh.includes(groupOf(to))) return moveIntoFresh(bubbles, groupOf(to));
+  }
   for (const g of S.groups) {
     const key = String(g.id);
     const now = new Set(g.items);

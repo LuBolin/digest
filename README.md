@@ -113,6 +113,9 @@ Double-click a bubble to open it in a new tab. **Edit** (or F2) changes its word
 On a wide screen, clicking a link shows its page in a **Preview** on the right (the button turns it off). Sites that refuse to be
 shown inside another page, such as GitHub and Steam, appear as a still copy that the worker fetches, so only on the PC.
 
+**Auto-sort** (on the PC) asks the AI that writes the Digest to put what is Unsorted into your groups, or into new ones it
+suggests; it leaves out what it can't place. Its choices have a bright border: drag any elsewhere, rename or delete a new group, then **Confirm** to save them or **Cancel** to put them all back.
+
 Removed bubbles go to the **Bin** in the bottom left corner (on the PC only): drag them onto it. Click it to **Put back** what
 you want to keep after all; **Clear bin** deletes the rest, with its pictures. The history of `shelf-data` still has them.
 
@@ -120,7 +123,7 @@ Everything is saved at once; titles and thumbnails are looked up afterwards, one
 leaves the bubble with a name made from its address.
 
 The page is a space: drag empty space (one finger on a phone) to move around, scroll or pinch to zoom, **Fit** (or `0`)
-to see everything. Each group is a circle of bubbles, newest in the middle; **Not in a group** is one more circle. Circles
+to see everything. Each group is a circle of bubbles, newest in the middle; **Unsorted** is one more circle. Circles
 push each other apart as they fill. Click a bubble for its details (**Open**, **Digest it**, **Remove** with Undo);
 double-click opens the link. On the PC, drag a bubble into another circle to move it there, or onto empty space to take it
 out of its group, and drag a circle by its name to move it (saved in `places`). To move or remove many: **Select** (or hold

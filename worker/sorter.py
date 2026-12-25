@@ -504,6 +504,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, library.state())
             if url.path == "/api/shelf":
                 return self.send(200, shelf.state())
+            if url.path == "/api/shelf/job":
+                return self.send(200, library.jobs.get("assign", {}))
             if url.path == "/api/shelf/page":
                 return self.send(200, shelf.page(int(parse_qs(url.query).get("id", ["0"])[0])))
             if url.path.startswith("/api/shelf/pics/"):

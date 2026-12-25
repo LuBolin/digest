@@ -582,6 +582,47 @@ make it feel like a letter
         except ValueError:
             pass
 
+    # Auto-sort: only loose items into groups that exist, and nothing is saved
+    games = shelf.post("create", {"name": "Auto games"})["groups"][-1]["id"]
+    shelf.post("regroup", {"groups": {str(games): [a["id"]]}})
+    asked = {}
+    _assign = summarize.assign_items
+    def _placed(groups, items, model):
+        asked.update(groups=groups, items=items)
+        return summarize.Placements(placements=[{"item": n, "group": g} for n, g in ((b["id"], games), (c["id"], 999), (a["id"], games), (9999, games))],
+                                    new_groups=[{"name": n, "items": i} for n, i in fresh])
+    summarize.assign_items, saved = _placed, shelf.read()
+    try:
+        fresh = [("Lonely", [c["id"], b["id"]])]  # b is placed already, so only one is left: no group
+        assert shelf.assign() == {"placed": [[b["id"], str(games)]], "new": []} and shelf.read() == saved
+        fresh = [(" New  ideas", [c["id"], again, 9999, c["id"]]), ("auto GAMES", [c["id"], again])]
+        assert shelf.assign() == {"placed": [[b["id"], str(games)], [c["id"], "new1"], [again, "new1"]], "new": [{"id": "new1", "name": "New ideas"}]}
+        fresh = [("auto GAMES", [c["id"], again])]  # the reader's own group by another way
+        assert shelf.assign() == {"placed": [[n, str(games)] for n in (b["id"], c["id"], again)], "new": []}
+        # Confirm and its Undo; a name already taken saves nothing at all
+        s = shelf.post("regroup", {"groups": {str(games): [a["id"], b["id"]]}, "new": [{"name": "New ideas", "items": [c["id"], again], "x": 5, "y": 6}]})
+        made = s["groups"][-1]
+        assert (made["name"], sorted(made["items"]), s["places"][str(made["id"])]) == ("New ideas", sorted([c["id"], again]), [5, 6])
+        try:
+            shelf.post("regroup", {"groups": {str(games): []}, "new": [{"name": "new IDEAS", "items": []}]})
+            assert False
+        except ValueError:
+            assert shelf.read() == s
+        s = shelf.post("regroup", {"groups": {str(games): [a["id"]]}, "drop": [made["id"]]})
+        assert s["groups"] == saved["groups"] and str(made["id"]) not in s["places"]
+        fresh = []
+        assert "  - no echo github (search)" in asked["groups"] and f"#{b['id']}: a thought in two lines (text)" in asked["items"]
+        assert f"#{c['id']}: Typo (a.example)" in asked["items"] and f"#{a['id']}:" not in asked["items"]
+        shelf.post("assign", {})
+        for _ in range(100):
+            if library.jobs["assign"]["state"] != "running":
+                break
+            library.threading.Event().wait(0.02)
+        assert library.jobs["assign"]["result"]["placed"] == [[b["id"], str(games)]]
+    finally:
+        summarize.assign_items = _assign
+    shelf.post("delete", {"id": games})
+
     # The Bin: clearing takes only what is in it, with its pictures and its places in groups
     before = shelf.read()["items"]
     keep = next(i["id"] for i in before if i["id"] != pic["id"] and not i.get("gone"))
