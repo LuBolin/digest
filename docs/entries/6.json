@@ -1,0 +1,164 @@
+{
+ "n": 6,
+ "url": "https://www.youtube.com/watch?v=89zgE4d1LGA",
+ "source": "YT",
+ "author": "kimbo",
+ "duration": 824,
+ "thumb": "https://i.ytimg.com/vi_webp/89zgE4d1LGA/maxresdefault.webp",
+ "note": "",
+ "added": "2026-12-25T10:26:43Z",
+ "processed": "2026-12-25T10:38:23+00:00",
+ "title": "What 1000 Playtesters Taught Me In A Month",
+ "verdict": {
+  "kind": "watch",
+  "text": "A candid, practical playtesting postmortem",
+  "watch_from": 0.0
+ },
+ "tldr": "Kimbo invited over 1,000 players to test Scaredy Cats and discovered that onboarding clarity mattered more than the bugs they expected. Iterative feedback led to a tutorial, balance changes, richer environments, fishing, and a stronger game loop.",
+ "diagram": {
+  "title": "From feedback to features",
+  "steps": [
+   "Open controlled playtest",
+   "Find confusion and bugs",
+   "Prioritize tutorial first",
+   "Ship updates, repeat"
+  ]
+ },
+ "takeaways": [
+  {
+   "type": "insight",
+   "text": "Players exposed a fundamental onboarding problem: one in three initially did not understand how to play.",
+   "t": 177.0
+  },
+  {
+   "type": "tip",
+   "text": "Treat unreproducible bugs as detective work; player screenshots and run seeds can reveal timing assumptions.",
+   "t": 72.0
+  },
+  {
+   "type": "insight",
+   "text": "The developer’s fixed 0.2-second load delay failed on slower computers, teleporting cats into unloaded dungeons.",
+   "t": 89.0
+  },
+  {
+   "type": "trend",
+   "text": "Once the tutorial worked, feedback shifted from basic confusion to builds, item combinations, and balance.",
+   "t": 447.0
+  },
+  {
+   "type": "tip",
+   "text": "Release in waves so feedback volume remains manageable; the creator expanded access from an initial group to 250, then 400 more.",
+   "t": 420.0
+  },
+  {
+   "type": "idea",
+   "text": "Player suggestions can reveal high-value content ideas, such as fishing, new room types, and biome-specific detail.",
+   "t": 496.0
+  },
+  {
+   "type": "insight",
+   "text": "Watching players play accelerated development more than polishing alone because it created clear priorities and fast validation.",
+   "t": 629.0
+  },
+  {
+   "type": "insight",
+   "text": "Community enthusiasm changed the creator’s perception of the game and gave them confidence to invest in more music and content.",
+   "t": 719.0
+  }
+ ],
+ "quotes": [
+  {
+   "text": "I didn't understand how to play.",
+   "t": 177.0
+  },
+  {
+   "text": "But it was still fun.",
+   "t": 713.0
+  }
+ ],
+ "mentions": [
+  {
+   "name": "Scaredy Cats",
+   "kind": "game",
+   "what": "Kimbo’s dungeon crawler",
+   "url": "https://store.steampowered.com/app/4360780/Scaredy_Cats/",
+   "t": 0.0
+  },
+  {
+   "name": "Barony",
+   "kind": "game",
+   "what": "Dungeon crawler comparison",
+   "url": null,
+   "t": 183.0
+  },
+  {
+   "name": "Minecraft",
+   "kind": "game",
+   "what": "Developer’s early influence",
+   "url": null,
+   "t": 330.0
+  },
+  {
+   "name": "Steam Next Fest",
+   "kind": "event",
+   "what": "Polished demo context",
+   "url": null,
+   "t": 126.0
+  },
+  {
+   "name": "Blender",
+   "kind": "software",
+   "what": "3D learning tool",
+   "url": null,
+   "t": 697.0
+  }
+ ],
+ "tags": [
+  "game development",
+  "playtesting",
+  "game design",
+  "indie games",
+  "user feedback"
+ ],
+ "original_title": "What 1000 Playtesters Taught Me In A Month",
+ "posted": "2026-11-02T01:11:30+00:00",
+ "avatar": "https://yt3.ggpht.com/_wnEQolGcvRPLjGMRqfciT2LVebsn9ApOWi-Ty6C9VfPUm1_CuQyaFVjxFS-vpMMk0vuA6eh-JA=s88-c-k-c0x00ffffff-no-rj",
+ "watched": "whisper-large-v3-turbo",
+ "moments": [
+  {
+   "t": 59,
+   "caption": "Spam-click bug"
+  },
+  {
+   "t": 72,
+   "caption": "Cat stuck nowhere"
+  },
+  {
+   "t": 292,
+   "caption": "Army of lambs"
+  },
+  {
+   "t": 395,
+   "caption": "Tutorial guide character"
+  },
+  {
+   "t": 496,
+   "caption": "Swamp environment details"
+  },
+  {
+   "t": 505,
+   "caption": "Fishing system"
+  },
+  {
+   "t": 669,
+   "caption": "Alpha playtester role"
+  },
+  {
+   "t": 756,
+   "caption": "Catfish character"
+  }
+ ],
+ "key": "YT:89zgE4d1LGA",
+ "ai": "codex",
+ "model": ""
+}
