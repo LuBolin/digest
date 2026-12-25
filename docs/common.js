@@ -29,7 +29,6 @@ const ICON = {
   out: svg('<path d="M14 5h5v5M19 5l-8 8M18 14v5H5V6h5"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   spark: svg('<path d="M12 4l1.6 4.8L18.5 10l-4.9 1.4L12 16l-1.6-4.6L5.5 10l4.9-1.2z"/><path d="M18 16v4M16 18h4"/>'),
-  search: svg('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>'),
   check: svg('<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>'),
 };
 const $ = (id) => document.getElementById(id);

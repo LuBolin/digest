@@ -4,7 +4,7 @@
 // out inside their circle.
 const S = { items: [], groups: [], places: {}, waiting: [], digested: new Map(), editable: false, locked: "", picked: null,
   sel: new Map(), boxing: false }; // sel: several bubbles, item id -> the circle it was picked in
-const BUBBLE = 150; // world px between bubble centres
+const ROW = 48, GAP = 8; // world px: a line of words takes one row, a picture three
 const space = $("space"), world = $("world");
 const itemOf = (id) => S.items.find((i) => i.id === id);
 const groupOf = (id) => S.groups.find((g) => String(g.id) === String(id));
@@ -96,14 +96,47 @@ async function edit(action, body) {
 }
 
 // --- Layout: circles and the bubbles in them, in world px ---
-// Bubbles on a hex grid, nearest the centre first, so a circle stays round at any size.
-function spiral(n) {
-  const spots = [];
-  for (let k = 1; spots.length < n; k++) { // grow the grid until it holds n
-    spots.length = 0;
-    for (let q = -k; q <= k; q++) for (let r = Math.max(-k, -q - k); r <= Math.min(k, -q + k); r++) spots.push([BUBBLE * (q + r / 2), BUBBLE * (Math.sqrt(3) / 2) * r]);
-  }
-  return spots.sort((a, b) => Math.hypot(...a) - Math.hypot(...b) || Math.atan2(a[1], a[0]) - Math.atan2(b[1], b[0])).slice(0, n);
+// Words are one line, as wide as they need up to a limit; a picture has its title under it.
+const ink = document.createElement("canvas").getContext("2d");
+const FONT = '700 22px Lato, "Noto Sans SC", sans-serif'; // as .words in shelf.css
+function wordsOf(i) { // a picture without a title needs none
+  const image = i.thumb && (i.source === "IMG" || /\.(png|jpe?g|gif|webp|avif)$/i.test(new URL(i.url).pathname));
+  return (image ? i.title : nameOf(i)).slice(0, 160);
+}
+function widthOf(i) {
+  if (i.thumb) return 170;
+  ink.font = FONT;
+  return Math.min(300, Math.ceil(ink.measureText(wordsOf(i).replace(/\s+/g, " ")).width) + 42); // 42: the round ends
+}
+
+// Rows that fill from the middle out: each bubble goes to the row end that keeps the circle smallest.
+function pack(items) {
+  const rows = new Map(); // row -> [left, right] edge of what it holds
+  let r = 0;
+  const spots = items.map((i) => {
+    const w = widthOf(i), side = i.thumb ? 1 : 0; // rows it takes above and below its own
+    let best = null;
+    for (let n = 0; ; n++) {
+      const top = (n + side + 0.5) * ROW;
+      if (best && top >= best.d) break; // rows further out can't be nearer
+      for (const row of n ? [-n, n] : [0]) {
+        const held = [];
+        for (let k = row - side; k <= row + side; k++) if (rows.has(k)) held.push(rows.get(k));
+        const xs = held.length ? [Math.max(...held.map((h) => h[1])) + GAP + w / 2, Math.min(...held.map((h) => h[0])) - GAP - w / 2] : [0];
+        for (const x of xs) {
+          const d = Math.hypot(Math.abs(x) + w / 2, top);
+          if (!best || d < best.d) best = { d, x, row };
+        }
+      }
+    }
+    for (let k = best.row - side; k <= best.row + side; k++) {
+      const h = rows.get(k) || [Infinity, -Infinity];
+      rows.set(k, [Math.min(h[0], best.x - w / 2), Math.max(h[1], best.x + w / 2)]);
+    }
+    r = Math.max(r, best.d);
+    return [best.x, best.row * ROW, w];
+  });
+  return { spots, r: Math.max(110, r + 30) };
 }
 
 function layout() {
@@ -113,8 +146,7 @@ function layout() {
   let x = null, y = 0;
   for (const c of circles) {
     c.items.sort((a, b) => b.added.localeCompare(a.added)); // newest in the middle
-    c.spots = spiral(c.items.length);
-    c.r = Math.max(0, ...c.spots.map(([sx, sy]) => Math.hypot(sx, sy))) + 110; // just round the bubbles it has
+    Object.assign(c, pack(c.items));
     const saved = S.places[c.key];
     if (saved) [c.x, c.y] = saved;
     else { // not placed yet: in a row to the right of the one before
@@ -197,13 +229,10 @@ function render() {
 const empty = () => (S.locked ? `${S.locked}<br><button type="button" class="btn" data-token>Set up token</button>`
   : S.items.some((i) => !i.gone) ? "Everything is in a group." : "Nothing here yet. Paste links, text or pictures, or send videos here from Sort.");
 
-function bubble(i, c, [x, y]) {
-  const on = S.sel.size ? S.sel.has(i.id) : S.picked === `i${i.id}`;
-  const text = i.source === "TEXT", site = i.source === "WEB" ? new URL(i.url).hostname.replace(/^www\./, "") : KIND[i.source] || label(i.source);
-  const pic = text ? `<span class="words">${esc(i.title.slice(0, 160))}</span>` : i.thumb ? img(i.thumb) : i.source === "SEARCH" ? ICON.search : `<span class="src">${esc(site)}</span>`;
-  return `<button type="button" class="bubble${text ? " is-text" : ""}" data-id="${i.id}" data-from="${c.key}" style="left:${x}px;top:${y}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
-    <span class="bubble-pic">${pic}</span>
-    ${text ? "" : `<span class="bubble-title">${esc(i.source === "IMG" ? i.title : nameOf(i))}</span>`}</button>`;
+function bubble(i, c, [x, y, w]) {
+  const on = S.sel.size ? S.sel.has(i.id) : S.picked === `i${i.id}`, words = esc(wordsOf(i));
+  return `<button type="button" class="bubble${i.thumb ? " has-pic" : ""}" data-id="${i.id}" data-from="${c.key}" style="left:${x}px;top:${y}px;width:${w}px"${on ? ' aria-pressed="true"' : ""} title="${esc(nameOf(i).slice(0, 300))}">
+    ${i.thumb ? `<span class="bubble-pic">${img(i.thumb)}</span>${words && `<span class="bubble-title">${words}</span>`}` : `<span class="words">${words}</span>`}</button>`;
 }
 
 // --- The panel: what you picked ---
@@ -301,7 +330,6 @@ let saveTimer;
 function apply() {
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`;
   world.style.setProperty("--lk", Math.min(1, Math.max(0.5, view.k))); // names stay readable when zoomed out, without swamping
-  space.classList.toggle("far", view.k < 0.45);
   document.querySelector(".zoom-level").textContent = `${Math.round(view.k * 100)}%`;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem("shelfView", JSON.stringify(view)), 300);
@@ -569,4 +597,4 @@ addEventListener("keydown", (ev) => {
 addEventListener("focus", () => gesture || load());
 addEventListener("token", load);
 if (view) apply();
-load();
+document.fonts.load(FONT).catch(() => {}).then(load); // widths are measured with it
