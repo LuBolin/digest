@@ -486,6 +486,14 @@ make it feel like a letter
     assert shelf.parse("Two lines\nof one quote") == [{"text": "Two lines\nof one quote"}] and shelf.parse(" \n") == []
     assert shelf.parse("a thought\n\nhttps://a.example/1 https://a.example/2") == [
         {"text": "a thought"}, {"url": "https://a.example/1", "title": ""}, {"url": "https://a.example/2", "title": ""}]
+    many = [f"https://example.com/{i}?a=1" for i in range(200)]
+    for sep in ("\n", "\r\n", "\n\n", " ", "\t", ", ", ",", ";", "|"):
+        assert [p.get("url") for p in shelf.parse(sep.join(many))] == many, repr(sep)
+    titles = "Ugly on Steam\n\n繁钦 - Google Search\n\nthe final station - Google Search\n"  # tab titles without their links
+    assert shelf.parse(titles) == [{"text": "Ugly on Steam"}, {"url": "https://www.google.com/search?q=%E7%B9%81%E9%92%A6"},
+                                   {"url": "https://www.google.com/search?q=the+final+station"}]
+    nested = "https://web.archive.org/web/2020/https://example.com/a?u=https://b.example"
+    assert shelf.parse(nested) == [{"url": nested, "title": ""}]
     res = shelf.post("paste", {"text": pile + "\nhttp://a"})["result"]
     assert (len(res["added"]), len(res["dup"]), res["bad"]) == (6, 1, 1), res  # the web search twice; "http://a" is no link
     s = shelf.read()

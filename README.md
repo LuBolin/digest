@@ -105,7 +105,8 @@ What it holds: links (thumbnail and title), web searches (shown as their words),
   app opens). These open an issue in `shelf-data`; the worker adds it within a minute of the PC being on. Links and text
   only: pictures need the PC.
 - **A pile**, e.g. all of a phone's tabs: paste the whole list, one link per line. Titles are read from the line above a
-  link, from before it, or from `[title](link)`. Other lines become text bubbles. A paste with no link in it is one text.
+  link, from before it, or from `[title](link)`. Titles that are links
+  themselves (copied from an email or Notes) work too. Other lines become text bubbles, or searches if they end in "- Google Search". A paste with no link in it is one text.
 
 Everything is saved at once; titles and thumbnails are looked up afterwards, one page a second per site. A site that refuses
 leaves the bubble with a name made from its address.

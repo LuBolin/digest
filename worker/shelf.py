@@ -33,6 +33,7 @@ DIR = Path.home() / ".digest" / "shelf"
 PIC = re.compile(r"[0-9a-f]{16}(-full)?\.jpg")
 SEARCH = re.compile(r"https?://(www\.|m\.|cn\.)?(google\.[a-z.]+/search|bing\.com/(images/)?search|duckduckgo\.com/|baidu\.com/s)\?", re.I)
 IMAGE = re.compile(r"https?://([^?#]+\.(jpe?g|png|gif|webp|avif)([?#]|$)|encrypted-tbn\d\.gstatic\.com/)", re.I)  # a link to a picture itself
+SEARCHED = re.compile(r"(.+) [-–] Google (Search|搜索|搜尋)")  # a search tab's title
 LOOKING = threading.Lock()  # one round of lookups at a time
 PAUSE = 1  # seconds between pages of one site: a pile often has dozens, and sites refuse (429) when asked for them all at once
 log = logging.getLogger("digest.shelf")
@@ -84,7 +85,7 @@ def state():
 def clean(link):
     """One thing from a page, Sort or an issue: text, or a checked URL with text fields cut to size."""
     if link.get("text"):
-        return {"text": str(link["text"]).strip()[:5000]}
+        return {"text": str(link["text"]).strip()[:50000]}
     url = str(link.get("url", "")).strip()
     if not re.fullmatch(r"https?://\S{3,8000}", url):
         raise ValueError("Not a link")
@@ -166,9 +167,10 @@ def add_pile(links):
 def parse(text):
     """A pasted pile, e.g. a phone's open tabs, as links and texts for add(). Understands one link per line, and titles on the
     line above, before the link, or as [title](link). A line that is no link's title is a text of its own; a paste with
-    no link at all is one text."""
-    if not sources.find_url(text):
+    no link at all is one text, unless it is a list of tab titles: those become one thing each, searches as searches."""
+    if not sources.find_url(text) and not any(SEARCHED.fullmatch(line.strip()) for line in text.splitlines()):
         return [{"text": text.strip()}] if text.strip() else []
+    text = re.sub(r"[,;|]+(?=https?://)", " ", text)  # links joined with no space; a link inside a link follows / or =
     out, above = [], ""  # above: the line before, a title if a link comes next
     for line in [*text.splitlines(), ""]:
         found = list(sources.URL_RE.finditer(line))
@@ -181,7 +183,8 @@ def parse(text):
             if line[found[0].end():].strip(" )>."):  # words after the link too: an app's share text, not a title
                 title = ""
         if above and (len(found) != 1 or title):
-            out.append({"text": above})
+            words = SEARCHED.fullmatch(above)
+            out.append({"url": "https://www.google.com/search?" + urllib.parse.urlencode({"q": words[1]})} if words else {"text": above})
             above = ""
         out += [{"url": sources.trim(m[0]), "title": title or above} for m in found]
         above = "" if found else title

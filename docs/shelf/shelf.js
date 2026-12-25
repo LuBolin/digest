@@ -524,18 +524,39 @@ $("add-form").addEventListener("submit", async (ev) => {
 $("add-url").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); $("add-form").requestSubmit(); }
 });
+// Tabs sent by email or kept in Notes show as titles; the links behind them are only in the copy's HTML. When links make
+// up most of what was copied, it becomes one [title](link) per line. A quote with a few links in it stays a quote.
+function textIn(data) {
+  const text = data.getData("text/plain"), html = data.getData("text/html");
+  if (!html) return text;
+  const body = new DOMParser().parseFromString(html, "text/html").body;
+  for (const el of body.querySelectorAll("style, script")) el.remove();
+  const size = (s) => s.replace(/\s/g, "").length;
+  const links = [...body.querySelectorAll("a")].filter((a) => /^https?:/i.test(a.href) && a.textContent.trim());
+  if (!links.length || links.reduce((n, a) => n + size(a.textContent), 0) < size(body.textContent) / 2) return text;
+  for (const el of body.querySelectorAll("br, p, div, li, tr, h1, h2, h3")) el.after("\n");
+  for (const a of links) {
+    const title = a.textContent.replace(/\s+/g, " ").trim();
+    a.replaceWith(/https?:\/\//.test(title) ? `\n${a.href}\n` : `\n[${title}](${a.href})\n`);
+  }
+  return body.textContent.split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
+}
 const picturesIn = (data) => [...data.files].filter((f) => f.type.startsWith("image/"));
 addEventListener("paste", (ev) => {
-  const files = picturesIn(ev.clipboardData), text = ev.clipboardData.getData("text/plain");
-  if (files.length && !text) { ev.preventDefault(); return addPictures(files); }
-  if (!ev.target.closest?.("input, textarea, dialog") && S.editable) addText(text);
+  const files = picturesIn(ev.clipboardData), plain = ev.clipboardData.getData("text/plain");
+  if (files.length && !plain) { ev.preventDefault(); return addPictures(files); }
+  const text = textIn(ev.clipboardData), box = $("add-url");
+  if (ev.target === box && text !== plain) {
+    ev.preventDefault();
+    box.setRangeText(text, box.selectionStart, box.selectionEnd, "end");
+  } else if (!ev.target.closest?.("input, textarea, dialog") && S.editable) addText(text);
 });
 addEventListener("dragover", (ev) => ev.preventDefault());
 addEventListener("drop", (ev) => {
   ev.preventDefault();
   const files = picturesIn(ev.dataTransfer);
   if (files.length) addPictures(files);
-  else addText(ev.dataTransfer.getData("text/uri-list") || ev.dataTransfer.getData("text/plain"));
+  else addText(ev.dataTransfer.getData("text/uri-list") || textIn(ev.dataTransfer));
 });
 
 addEventListener("keydown", (ev) => {
