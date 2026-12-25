@@ -1,0 +1,175 @@
+{
+ "n": 5,
+ "url": "https://www.youtube.com/watch?v=GBvRH4CiZYA",
+ "source": "YT",
+ "author": "BetterWay",
+ "duration": 577,
+ "thumb": "https://i.ytimg.com/vi/GBvRH4CiZYA/maxresdefault.jpg",
+ "note": "",
+ "added": "2026-12-25T10:26:43Z",
+ "processed": "2026-12-25T10:44:52+00:00",
+ "title": "The (Overdue) Collapse of Vibe Coding Startups",
+ "verdict": {
+  "kind": "watch",
+  "text": "Useful analysis of app-builder economics and the agent pivot",
+  "watch_from": 0.0
+ },
+ "tldr": "Anything and Rocket collapsed because hobbyist users churned, while AI coding agents commoditized databases, hosting, and payments. Lovable and Replit are surviving by targeting businesses and expanding beyond app generation.",
+ "diagram": {
+  "title": "From Vibes To Businesses",
+  "steps": [
+   "Attract curious hobbyists",
+   "Lose users to churn",
+   "Agents commoditize infrastructure",
+   "Pivot toward business operations"
+  ]
+ },
+ "takeaways": [
+  {
+   "type": "insight",
+   "text": "Vibe-coding startups subsidize costly model usage for users who often experiment once and leave.",
+   "t": 4.03
+  },
+  {
+   "type": "trend",
+   "text": "Serious builders are moving toward coding agents that work on owned code and connect directly to infrastructure services.",
+   "t": 4.54
+  },
+  {
+   "type": "insight",
+   "text": "Supabase and Vercel growth shows coding agents increasingly configure databases and deployments automatically.",
+   "t": 5.47
+  },
+  {
+   "type": "trend",
+   "text": "Lovable and Replit are shifting from app builders toward business platforms with security, distribution, ads, and operations.",
+   "t": 7.19
+  },
+  {
+   "type": "idea",
+   "text": "The durable product may be helping businesses operate and grow, not merely helping anyone create an app.",
+   "t": 8.34
+  },
+  {
+   "type": "insight",
+   "text": "Large user counts can conceal weak economics when most users are experimenting rather than building lasting products.",
+   "t": 9.03
+  }
+ ],
+ "quotes": [
+  {
+   "text": "Most of those people were experimenting, and experiments don't pay for the AI that runs them.",
+   "t": 9.09
+  },
+  {
+   "text": "The vibe-coding companies that survive will be the ones that stop being app builders and become something else.",
+   "t": 9.22
+  }
+ ],
+ "mentions": [
+  {
+   "name": "Anything",
+   "kind": "company",
+   "what": "Shutdown-prone vibe-coding startup",
+   "url": null,
+   "t": 0.54
+  },
+  {
+   "name": "Rocket",
+   "kind": "company",
+   "what": "Closed vibe-coding startup",
+   "url": null,
+   "t": 0.33
+  },
+  {
+   "name": "Lovable",
+   "kind": "company",
+   "what": "Business-focused app builder",
+   "url": null,
+   "t": 6.49
+  },
+  {
+   "name": "Replit",
+   "kind": "company",
+   "what": "AI development platform",
+   "url": null,
+   "t": 0.11
+  },
+  {
+   "name": "Claude Code",
+   "kind": "tool",
+   "what": "Coding agent for owned code",
+   "url": null,
+   "t": 4.54
+  },
+  {
+   "name": "Codex",
+   "kind": "tool",
+   "what": "Coding agent and infrastructure driver",
+   "url": null,
+   "t": 5.59
+  },
+  {
+   "name": "Supabase",
+   "kind": "company",
+   "what": "Database platform for apps",
+   "url": null,
+   "t": 5.47
+  },
+  {
+   "name": "Vercel",
+   "kind": "company",
+   "what": "App deployment platform",
+   "url": null,
+   "t": 6.09
+  }
+ ],
+ "tags": [
+  "ai",
+  "vibe-coding",
+  "coding-agents",
+  "startups",
+  "saas"
+ ],
+ "original_title": "The (Overdue) Collapse of Vibe Coding Startups",
+ "posted": "2026-12-08T13:00:01+00:00",
+ "avatar": "https://yt3.ggpht.com/yEhG-moVh-FHh-mFz0QNuhWKy34-F8bwr9kCyDgV3wXoRJacQtGO4VheFn3OXQLGH0CDb9cB=s88-c-k-c0x00ffffff-no-rj",
+ "watched": "whisper-large-v3-turbo",
+ "moments": [
+  {
+   "t": 58,
+   "caption": "Anything app builder"
+  },
+  {
+   "t": 108,
+   "caption": "App Store removal"
+  },
+  {
+   "t": 178,
+   "caption": "Rocket funding collapse"
+  },
+  {
+   "t": 248,
+   "caption": "User churn rates"
+  },
+  {
+   "t": 365,
+   "caption": "Agent deployment growth"
+  },
+  {
+   "t": 422,
+   "caption": "Lovable business pivot"
+  },
+  {
+   "t": 477,
+   "caption": "Replit buying supplies"
+  },
+  {
+   "t": 548,
+   "caption": "Vibe coding decline"
+  }
+ ],
+ "key": "YT:GBvRH4CiZYA",
+ "ai": "codex",
+ "model": ""
+}
