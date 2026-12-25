@@ -108,6 +108,9 @@ What it holds: links (thumbnail and title), web searches (shown as their words),
   link, from before it, or from `[title](link)`. Titles that are links
   themselves (copied from an email or Notes) work too. Other lines become text bubbles, or searches if they end in "- Google Search". A paste with no link in it is one text.
 
+Removed bubbles go to the **Bin**, a circle on the Shelf (on the PC only). Drag one out, or pick it and **Put back**, to keep
+it after all; **Clear bin** deletes what is in it, with its pictures. The history of `shelf-data` still has them.
+
 Everything is saved at once; titles and thumbnails are looked up afterwards, one page a second per site. A site that refuses
 leaves the bubble with a name made from its address.
 

@@ -19,6 +19,11 @@ html, body { height: 100%; overflow: hidden; }
   background: var(--surface); color: var(--accent); font: calc(26px / var(--lk, 1))/1.2 var(--display); cursor: pointer; }
 .circle-name span { color: var(--muted); font: calc(14px / var(--lk, 1)) var(--body); }
 .circle-name[aria-pressed="true"] { border-color: var(--accent); }
+.clear-bin { position: absolute; left: 0; transform: translate(-50%, 15%); white-space: nowrap; padding: 4px 16px; border: 1px solid var(--danger); border-radius: 999px;
+  background: var(--surface); color: var(--danger); font: 700 calc(16px / var(--lk, 1))/1.5 var(--body); cursor: pointer; }
+.clear-bin:disabled { border-color: var(--border); color: var(--muted); cursor: default; }
+.circle.bin:not(.drop) .ring { border-color: rgba(240, 141, 128, .45); }
+.circle.bin .bubble { opacity: .6; }
 .circle-empty { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); width: 180px; margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
 
 /* Words are a one-line pill; a picture is three rows high with its title under it. shelf.js sets the widths */
@@ -31,10 +36,14 @@ html, body { height: 100%; overflow: hidden; }
 .bubble-title { flex: none; text-shadow: 0 1px 3px var(--bg); }
 .bubble:hover > :first-child { transform: scale(1.06); border-color: var(--primary); }
 .bubble[aria-pressed="true"] > :first-child { border-color: var(--text); }
-.bubble.leaving { opacity: .3; }
+.bubble.leaving { visibility: hidden; } /* dragged with the one under the pointer, which shows how many */
 .many { position: absolute; right: 8px; top: -8px; min-width: 28px; padding: 4px 8px; border-radius: 999px; background: var(--accent); color: var(--bg); font-size: 14px; font-weight: 700; }
 .space.boxing { cursor: crosshair; }
 .box { position: absolute; border: 1px solid var(--accent); background: rgba(183, 134, 96, .15); pointer-events: none; }
+.circle, .circle .bubble, .circle-name, .clear-bin { transition: translate .18s ease-out; }
+.ring { transition: width .18s ease-out, height .18s ease-out; }
+.circle.held { z-index: 2; transition: none; }
+@media (prefers-reduced-motion: reduce) { .circle, .circle .bubble, .circle-name, .clear-bin, .ring { transition: none; } }
 .bubble.dragging { z-index: 10; pointer-events: none; opacity: .9; }
 .bubble.dragging > :first-child { transform: scale(1.1); border-color: var(--text); }
 

@@ -5,12 +5,13 @@ empty; it reads the data from the worker on this PC, or from GitHub with the tok
 
 shelf.json: {"items": [{"id", "key", "url", "title", "author", "duration", "source", "thumb", "added", "image"?, "look"?, "gone"?}],
              "groups": [{"id", "name", "items": [id]}],
-             "places": {"loose" or group id: [x, y]}}  where each group's circle sits on the Shelf canvas
+             "places": {"loose", "bin" or group id: [x, y]}}  where each group's circle sits on the Shelf canvas
   source: a site's code (sources.py), or SEARCH (title: the words), TEXT (title: the text), IMG (image: the big copy).
   look: still to be looked up; holds the thumbnail the link came with, if any.
 pics/<hash>.jpg: thumbnails, 320 px wide. Copied, not linked: platform links expire, and Bilibili's refuse to show elsewhere.
 Things arrive from the pages on this PC (Shelf, Digest, Sort) and from issues in shelf-data (other devices). They are saved
-at once and looked up afterwards, so a restart loses nothing. Removing only marks an item gone, so Undo can bring it back.
+at once and looked up afterwards, so a restart loses nothing. Removing marks an item gone: it is in the page's Bin, still in
+its groups, until it is put back or the Bin is cleared. The repo's history keeps what was cleared.
 """
 import base64
 import hashlib
@@ -257,11 +258,13 @@ def look_up(item):
         log.exception("Shelf: couldn't look up %s", item["url"])
     with library.EDIT_LOCK:
         s = read()
-        mine = next(i for i in s["items"] if i["id"] == item["id"])
+        mine = next((i for i in s["items"] if i["id"] == item["id"] and i["key"] == item["key"]), None)
+        if not mine:  # removed and cleared from the Bin meanwhile
+            return
         mine.pop("look", None)
         twin = next((i for i in s["items"] if i["key"] == found.get("key") and i is not mine and not i.get("gone")), None)
         if twin:  # a short link that led to something already here
-            mine["gone"] = True
+            s["items"].remove(mine)
             for g in s["groups"]:
                 if mine["id"] in g["items"]:
                     g["items"] = sorted({twin["id"], *g["items"]} - {mine["id"]})
@@ -318,6 +321,8 @@ def post(action, body):
                         i["gone"] = True
                     else:
                         i.pop("gone", None)
+        elif action == "clear":  # the Bin, for good: only what the page showed in it, and only if still there
+            return clear(s, set(ids(s, body.get("ids", []))))
         elif action == "create":
             name = library.clean_name(body.get("name"))
             if any(g["name"].lower() == name.lower() for g in s["groups"]):
@@ -335,12 +340,26 @@ def post(action, body):
             for gid, members in body["groups"].items():
                 find(s, gid)["items"] = ids(s, members)
         elif action == "place":  # a group's circle dragged on the canvas
-            gid = body.get("id")
-            place(s, "loose" if gid == "loose" else find(s, gid)["id"], body)
+            for gid, (x, y) in (body.get("places") or {body.get("id"): (body.get("x"), body.get("y"))}).items():  # and those it pushed
+                place(s, gid if gid in ("loose", "bin") else find(s, gid)["id"], {"x": x, "y": y})
         else:
             raise ValueError(f"Unknown action: {action}")
         write(s)
         return s
+
+
+def clear(s, picked):
+    out = [i for i in s["items"] if i["id"] in picked and i.get("gone")]
+    lost = {i["id"] for i in out}
+    s["items"] = [i for i in s["items"] if i["id"] not in lost]
+    for g in s["groups"]:
+        g["items"] = [i for i in g["items"] if i not in lost]
+    pics = [{i.get(k) for i in items for k in ("thumb", "image")} - {None, ""} for items in (out, s["items"])]
+    write(s)  # before the pictures go: a failure here must not leave bubbles without theirs
+    for name in pics[0] - pics[1]:
+        (DIR / "pics" / name).unlink(missing_ok=True)
+    log.info("Shelf: cleared %d from the Bin", len(out))
+    return s
 
 
 def place(s, gid, body):

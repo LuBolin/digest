@@ -450,6 +450,8 @@ with tempfile.TemporaryDirectory() as tmp:  # Shelf: add, dedupe, groups, remove
     shelf.post("place", {"id": 1, "x": 10.4, "y": -3})
     shelf.post("place", {"id": "loose", "x": 0, "y": 0})
     assert shelf.read()["places"] == {"1": [10, -3], "loose": [0, 0]}
+    shelf.post("place", {"places": {"1": [20, 5.5], "loose": [1, 2]}})  # a dragged circle and the one it pushed
+    assert shelf.read()["places"] == {"1": [20, 6], "loose": [1, 2]}
     for bad in ({"id": 1, "x": "1", "y": 0}, {"id": 1, "x": float("inf"), "y": 0}, {"id": 9, "x": 0, "y": 0}):
         try:
             shelf.post("place", bad)
@@ -503,7 +505,7 @@ make it feel like a letter
     shelf.post("regroup", {"groups": {"1": [2, short]}})
     shelf.look()
     s = shelf.read()
-    assert s["items"][-1]["gone"] and s["groups"][0]["items"] == [2, 3], s["groups"]  # b23.tv led to X:123, item 3
+    assert short not in [i["id"] for i in s["items"]] and s["groups"][0]["items"] == [2, 3], s["groups"]  # b23.tv led to X:123, item 3
     assert shelf.search("https://www.google.com/maps?q=x") is None and shelf.search("https://notgoogle.com/search?q=x") is None
 
     peeked.clear()
@@ -524,6 +526,26 @@ make it feel like a letter
             raise AssertionError("took junk as a picture")
         except ValueError:
             pass
+    # The Bin: clearing takes only what is in it, with its pictures and its places in groups
+    shelf.post("place", {"id": "bin", "x": 7, "y": 8})
+    assert shelf.read()["places"]["bin"] == [7, 8]
+    before = shelf.read()["items"]
+    keep = next(i["id"] for i in before if i["id"] != pic["id"] and not i.get("gone"))
+    shelf.post("regroup", {"groups": {"1": [keep, pic["id"]]}})
+    shelf.post("trash", {"ids": [pic["id"]], "on": True})
+    s = shelf.post("clear", {"ids": [keep, pic["id"], 999]})
+    assert s == shelf.read() and [i["id"] for i in s["items"]] == [i["id"] for i in before if i["id"] != pic["id"]]
+    assert s["groups"][0]["items"] == [keep] and not any((shelf.DIR / "pics" / pic[k]).exists() for k in ("thumb", "image"))
+    shelf.look_up({**pic, "url": "https://img.example/red.png", "look": ""})  # cleared while its lookup was running
+    assert shelf.read() == s
+    twins = [shelf.post("image", {"data": data, "name": "Red"})["result"]["added"][0]]
+    s = shelf.read()
+    s["items"].append({**s["items"][-1], "id": 500, "key": "WEB:same-picture"})
+    shelf.write(s)
+    shelf.post("trash", {"ids": twins, "on": True})
+    shelf.post("clear", {"ids": twins})
+    assert (shelf.DIR / "pics" / pic["thumb"]).exists()  # something on the Shelf still shows it
+
     sources.peek, sources.resolve, shelf.save_thumb = _peek, _resolve, _save
 
     store = sorter.Store(tmp)  # Sort's Shelf pick: everything the Shelf needs comes from the listing
