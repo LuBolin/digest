@@ -101,6 +101,7 @@ function open(state) {
   cur = state;
   history = [];
   pinned = null;
+  $("apply-status").textContent = ""; // about the list open before
   location.hash = cur.id;
   renderSort();
   return Promise.resolve();
@@ -240,27 +241,31 @@ function review() {
   const group = (choice) => cur.items.filter((i) => cur.choice[i.id] === choice);
   const section = (choice) => {
     const items = group(choice);
-    return `<section><p class="eyebrow">${LABEL[choice]} · ${items.length}</p>${items.length
-      ? `<ul>${items.map((i) => `<li><span><a href="${esc(linkOf(i))}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Unsort</button></li>`).join("")}</ul>`
-      : `<p class="muted">None</p>`}</section>`;
+    return items.length ? `<section><p class="eyebrow">${LABEL[choice]} · ${items.length}</p><ul>${items.map((i) => `<li><span><a href="${esc(linkOf(i))}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Unsort</button></li>`).join("")}</ul></section>` : "";
   };
   const left = queue().length;
-  $("review-lists").innerHTML = section("export") + section("shelf") + section("remove") +
-    `<p class="muted">${group("keep").length} kept${left ? ` · ${left} not sorted yet` : ""}</p>`;
+  $("review-lists").innerHTML = (section("export") + section("shelf") + section("remove") || `<p>Nothing to send or remove.</p>`) +
+    `<p class="muted">${group("keep").length} staying in ${esc(cur.title)}${left ? ` · ${left} not sorted yet` : ""}</p>`;
   updateApply();
 }
 
-// Three buttons, each on its own: send now, think about the rest later. Nothing leaves before one is pressed.
+// One row per action, each on its own: send now, think about the rest later. Nothing leaves before a button is pressed.
 function updateApply() {
-  const n = counts(), plural = (k) => (k === 1 ? "video" : "videos");
-  const set = (id, k, text) => Object.assign($(id), { textContent: k ? text : $(id).dataset.none, disabled: !k });
-  $("send-digest").dataset.none = "Nothing for the Digest";
-  $("send-shelf").dataset.none = "Nothing for the Shelf";
-  $("apply").dataset.none = "Nothing to remove";
-  set("send-digest", n.export, `Send ${n.export} to the Digest`);
-  set("send-shelf", n.shelf, `Send ${n.shelf} to the Shelf`);
-  set("apply", n.remove, `Remove ${n.remove} ${plural(n.remove)} from ${cur.title}`);
+  const n = counts(), videos = (k) => `${k} ${k === 1 ? "video" : "videos"}`;
+  const set = (id, k, text) => {
+    Object.assign($(id), { textContent: text, disabled: !k });
+    $(id).parentElement.hidden = !k;
+  };
+  set("send-digest", n.export, `Send ${videos(n.export)} to the Digest`);
+  set("send-shelf", n.shelf, `Send ${videos(n.shelf)} to the Shelf`);
+  set("apply", n.remove, `Remove ${videos(n.remove)} from ${cur.title}`);
+  $("mark-sent").hidden = !(n.export || n.shelf);
+  $("mark-label").textContent = `Once sent, move them to Remove (they stay in ${cur.title} until you remove them)`;
+  $("apply-panel").hidden = !(n.export || n.shelf || n.remove) && !$("apply-status").textContent;
 }
+
+// What happened to the sent videos in the playlist itself
+const afterSend = (marked) => (marked ? `Now under Remove, still in ${esc(cur.title)}.` : `Kept in ${esc(cur.title)}.`);
 
 $("review-lists").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-undo]");
@@ -272,7 +277,7 @@ $("review-lists").addEventListener("click", (ev) => {
 
 // One button's work: buttons off meanwhile; afterwards the list is read again and the review redrawn.
 async function run(work) {
-  const buttons = document.querySelectorAll(".apply-buttons button");
+  const buttons = document.querySelectorAll("#apply-panel button");
   for (const b of buttons) b.disabled = true;
   showError("");
   try {
@@ -290,29 +295,28 @@ async function run(work) {
 $("send-digest").addEventListener("click", () => run(async (status) => {
   const mark = $("remove-exported").checked;
   const res = await api("/api/apply", { id: cur.id }); // backs the list up and writes the export file
-  const txt = download(res.items, "txt"); // into the browser's downloads first, before anything is sent
-  status.innerHTML = txt;
-  status.querySelector("a").click();
-  status.dataset.saved = `Downloaded ${res.items.length} links ${txt} ${download(res.items, "json")} <span class="muted">(also in <code>${esc(res.export)}</code>)</span>`;
-  let sent = 0;
+  status.dataset.saved = `Download links: ${download(res.items, "txt")} ${download(res.items, "json")}`;
+  let sent = 0, dup = 0;
   for (const item of res.items) { // each is marked only once its issue exists: a stop midway re-sends the rest next time
     status.textContent = `Sending ${sent + 1} of ${res.items.length} to the Digest…`;
-    await api("/api/send", { id: cur.id, video: item.id, removeExported: mark });
+    const r = await api("/api/send", { id: cur.id, video: item.id, removeExported: mark });
     sent++;
+    if (r.dup) dup++;
   }
-  return `Sent ${sent} to the Digest${mark ? ", marked Remove" : ""}. ${status.dataset.saved}`;
+  return [sent > dup && `Added ${sent - dup} to the Digest queue.`, dup && `${dup} already in the Digest.`,
+    afterSend(mark), `<br>${status.dataset.saved}`].filter(Boolean).join(" ");
 }));
 
 $("send-shelf").addEventListener("click", () => run(async (status) => {
   status.textContent = `Putting ${counts().shelf} on the Shelf…`; // thumbnails are copied, so a few seconds
-  const r = await api("/api/send-shelf", { id: cur.id, removeSent: $("remove-exported").checked });
-  return [`Put ${r.added.length} on the Shelf${$("remove-exported").checked ? ", marked Remove" : ""}.`,
-    r.dup.length && `${r.dup.length} were there already.`, `<a href="/digest/shelf/">Open the Shelf</a>`].filter(Boolean).join(" ");
+  const mark = $("remove-exported").checked;
+  const r = await api("/api/send-shelf", { id: cur.id, removeSent: mark });
+  return [r.added.length && `Added ${r.added.length} to the Shelf.`, r.dup.length && `${r.dup.length} already on the Shelf.`, afterSend(mark), `<a href="/digest/shelf/">Open the Shelf</a>`].filter(Boolean).join(" ");
 }));
 
 $("apply").addEventListener("click", () => {
   const rm = counts().remove;
-  if (!confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}? The list is backed up first, but YouTube has no undo.`)) return;
+  if (!confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}? The list is backed up first, but this can't be undone.`)) return;
   run(async (status) => {
     const res = await api("/api/apply", { id: cur.id }); // the backup
     let done = 0, failed = 0;
@@ -325,7 +329,7 @@ $("apply").addEventListener("click", () => {
       failed += r.failed.length;
       if (i + BATCH < res.remove.length) await new Promise((r) => setTimeout(r, 1000)); // a pause between requests
     }
-    return [done && `Removed ${done}.`, failed && `<span class="c-remove">${failed} couldn't be removed; they stay marked Remove, so pressing Remove tries again.</span>`, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
+    return [done && `Removed ${done} from ${esc(cur.title)}.`, failed && `<span class="c-remove">${failed} couldn't be removed; they stay marked Remove, so pressing Remove tries again.</span>`, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
   });
 });
 
@@ -333,7 +337,7 @@ function download(items, ext) {
   const text = ext === "json" ? JSON.stringify(items, null, 1) : items.map((i) => i.url).join("\n") + "\n";
   const href = URL.createObjectURL(new Blob([text], { type: ext === "json" ? "application/json" : "text/plain" }));
   const stamp = new Date().toLocaleString("sv").slice(0, 16).replace(":", ""); // local "2026-12-13 2132"
-  return `<a class="link-btn" href="${href}" download="${esc(cur.title)} export ${stamp}.${ext}">Download .${ext}</a>`;
+  return `<a class="link-btn" href="${href}" download="${esc(cur.title)} export ${stamp}.${ext}">.${ext}</a>`;
 }
 
 // --- YouTube login ---

@@ -45,11 +45,11 @@ kbd { font: 700 11px/1 var(--body); padding: 3px 6px; border: 1px solid var(--bo
 .review-lists li a { color: var(--text); text-decoration: none; }
 .review-lists li a:hover { text-decoration: underline; }
 .review-lists .link-btn { min-height: 36px; flex: none; }
-.apply { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
-.apply-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.apply { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px 18px; border: 1px solid var(--border); border-radius: 1rem; background: var(--surface); }
+.action { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .apply .btn-ghost:disabled { color: var(--muted); cursor: default; border-color: var(--border); }
 .apply .btn:disabled { background: var(--frame); color: var(--muted); cursor: default; }
-.apply p { flex-basis: 100%; margin: 0; }
+.apply p { margin: 0; }
 .apply p:empty { display: none; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .check input { width: 18px; height: 18px; }
