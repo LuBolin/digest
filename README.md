@@ -139,10 +139,12 @@ A page on this PC for clearing out a YouTube or Bilibili list: one video at a ti
 http://localhost:8790/sort/; alone: `.venv\Scripts\python worker\sorter.py`.
 
 Sorting is saved as you go in `sorter\` next to the `.env` file. Nothing leaves until a button on the review screen:
-**Send to the Digest**, **Send to the Shelf** and **Remove**, each on its own. Sent videos move to Remove (untick
-"Once sent, move them to Remove" to keep them); YouTube changes only with Remove. The list is backed up to
+**Send to the Digest**, **Send to the Shelf** and **Remove**, each on its own. Sent videos move to Remove, listed there
+as **Already sent** (untick "After sending, mark the videos for removal" to keep them); YouTube changes only with Remove. The list is backed up to
 `sorter\backups\` first, and links sent to the Digest also go to `sorter\exports\`. A link sent to the Digest can be
-cancelled from its waiting page until the worker starts on it. Kept videos stay sorted, so loading the playlist again shows only new ones.
+cancelled from its waiting page until the worker starts on it. Kept videos stay sorted, so **Check for new** (or loading
+the link again) shows only new ones. **Sort again** on the review screen puts any video back, kept ones too.
+A list with nothing left to sort, send or remove folds under **Finished**.
 Watch Later, private playlists and removing need your YouTube login. Opened in Firefox, Sort uses
 Firefox's own login (newest profile), copied fresh to `sorter\cookies.txt` before each YouTube call;
 **Log in to YouTube** opens a login popup there if you're logged out. Chrome and Edge encrypt their

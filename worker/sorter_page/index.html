@@ -33,9 +33,9 @@
   <section id="sort" hidden>
     <div class="bar">
       <h1 id="list-title" class="display"></h1>
-      <p id="counts" class="counts"></p>
+      <p class="counts"><progress id="progress" aria-labelledby="counts"></progress><span id="counts"></span></p>
       <button id="drop-gone" class="btn-ghost drop-gone" type="button" hidden></button>
-      <button id="sync" class="btn-ghost" type="button" title="Load this list again">Sync</button>
+      <button id="sync" class="btn-ghost" type="button">Check for new</button>
       <button id="to-review" class="btn-ghost" type="button">Review</button>
     </div>
     <article id="card" class="card"></article>
@@ -46,22 +46,18 @@
       <button class="choice c-shelf" data-choice="shelf" type="button"><kbd>4</kbd>To Shelf</button>
       <button class="choice c-later" data-choice="later" type="button"><kbd>5</kbd>Later</button>
     </div>
-    <p class="hint"><button id="undo" class="link-btn" type="button">Undo</button> <kbd>Z</kbd></p>
+    <p class="hint"><span id="last" class="last" role="status"></span><button id="undo" class="link-btn" type="button">Undo</button> <kbd>Z</kbd></p>
   </section>
 
   <section id="review" hidden>
     <div class="bar">
       <h1 class="display">Review</h1>
+      <p id="review-of" class="counts"></p>
       <button id="back-sort" class="btn-ghost" type="button">Back to sorting</button>
     </div>
+    <div id="apply-status" class="result" role="status"></div>
+    <label id="mark-sent" class="check"><input id="remove-exported" type="checkbox" checked> <span id="mark-label"></span></label>
     <div id="review-lists" class="review-lists"></div>
-    <div id="apply-panel" class="apply">
-      <div class="action"><button id="send-digest" class="btn" type="button"></button><span class="muted">Adds them to the queue to be summarized.</span></div>
-      <div class="action"><button id="send-shelf" class="btn" type="button"></button><span class="muted">Saves the links there, no summary.</span></div>
-      <label id="mark-sent" class="check"><input id="remove-exported" type="checkbox" checked> <span id="mark-label"></span></label>
-      <div class="action"><button id="apply" class="btn-ghost c-remove" type="button"></button><span class="muted">Can't be undone.</span></div>
-      <p id="apply-status" class="muted" role="status"></p>
-    </div>
   </section>
 </main>
 </body>

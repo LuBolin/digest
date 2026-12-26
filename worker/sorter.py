@@ -341,7 +341,8 @@ class Store:
                 continue
             s = json.loads(p.read_text(encoding="utf-8"))
             out.append({"id": s["id"], "title": s["title"], "count": len(s["items"]),
-                        "left": sum(1 for i in s["items"] if i["id"] not in s["choice"])})
+                        "left": sum(1 for i in s["items"] if i["id"] not in s["choice"]),
+                        "pending": sum(1 for c in s["choice"].values() if c != "keep")})  # sorted, still to send or remove
         return out
 
     def load(self, text):
@@ -350,6 +351,7 @@ class Store:
         ids = {i["id"] for i in fresh["items"]}
         fresh["choice"] = {k: v for k, v in old["choice"].items() if k in ids}  # kept videos stay sorted
         fresh["later"] = [k for k in old["later"] if k in ids]
+        fresh["sent"] = [k for k in old.get("sent", []) if k in ids]
         # YouTube listings show translated titles; Bilibili's are the originals already
         fresh["titles"] = {} if bili.is_bili(fresh["id"]) else original_titles([i["id"] for i in fresh["items"]], old.get("titles", {}))  # saved: later loads look up new videos only
         for i in fresh["items"]:
@@ -403,12 +405,14 @@ class Store:
         s = self.get(pid)
         if s["choice"].get(video_id) == choice:
             s["choice"][video_id] = "remove" if remove else "keep"
+            s["sent"] = [*s.get("sent", []), video_id]
             self.put(s)
 
     def removed(self, pid, video_ids):
         s = self.get(pid)
         gone = set(video_ids)
         s["items"] = [i for i in s["items"] if i["id"] not in gone]
+        s["sent"] = [v for v in s.get("sent", []) if v not in gone]
         for v in gone:
             s["choice"].pop(v, None)
         return self.put(s)

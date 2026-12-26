@@ -1,8 +1,8 @@
 // Sort page. Talks only to the local server in worker/sorter.py.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const LABEL = { remove: "Remove", keep: "Keep", export: "To Digest", shelf: "To Shelf" };
-let cur = null;        // the playlist: {id, title, items, choice, later}
+const LABEL = { remove: "Remove", keep: "Keep", export: "To Digest", shelf: "To Shelf", later: "Later" };
+let cur = null;        // the playlist: {id, title, items, choice, later, sent}
 let history = [];      // for Undo
 let pinned = null;     // the video Undo brought back, shown before the queue
 let saving = Promise.resolve();
@@ -53,6 +53,8 @@ function counts() {
   return n;
 }
 
+const pending = () => { const n = counts(); return n.remove + n.export + n.shelf; };
+
 // Bilibili items carry their own link, cover and dates; YouTube ones are built from the id.
 const linkOf = (i) => i.url || `https://www.youtube.com/watch?v=${i.id}`;
 const thumbOf = (i) => (i.thumb ? `${i.thumb}@672w_378h_1c.jpg` : `https://i.ytimg.com/vi/${i.id}/hq720.jpg`); // @…: Bilibili's resized copy
@@ -63,8 +65,14 @@ async function home() {
   show("home");
   location.hash = "";
   const lists = await api("/api/lists");
+  const state = (l) => [l.left ? `${l.left} of ${l.count} left` : l.pending ? "All sorted" : `Done · ${l.count} kept`, l.pending && `${l.pending} to send or remove`].filter(Boolean).join(" · ");
+  const row = (l) => `<div class="list-row"><button class="list" data-id="${esc(l.id)}" type="button"><b>${esc(l.title)}</b><span>${state(l)}</span></button><button class="btn-ghost" data-check="${esc(l.id)}" type="button" aria-label="Check ${esc(l.title)} for new videos">Check for new</button></div>`;
+  const isDone = (l) => !l.left && !l.pending;
+  const done = lists.filter(isDone), active = lists.filter((l) => !isDone(l));
+  // Finished lists fold away, not deleted: the file remembers which videos you kept, so loading again shows only new ones
+  const unfolded = $("lists").querySelector("details")?.open;
   $("lists").innerHTML = lists.length
-    ? lists.map((l) => `<button class="list" data-id="${esc(l.id)}" type="button"><b>${esc(l.title)}</b><span>${l.left ? `${l.left} left` : "Done"} · ${l.count}</span></button>`).join("")
+    ? active.map(row).join("") + (done.length ? `<details class="fold"${unfolded ? " open" : ""}><summary>Finished · ${done.length}</summary><div class="lists">${done.map(row).join("")}</div></details>` : "")
     : `<p class="empty">Paste a YouTube playlist or Bilibili favourites link above, or load a watch later list.</p>`;
 }
 
@@ -75,7 +83,31 @@ $("quick").addEventListener("click", (ev) => {
   $("load-form").requestSubmit();
 });
 
+// Load a list again: your choices stay, videos added or removed on the site are picked up
+async function checkNew(id, btn, view) {
+  btn.disabled = true;
+  btn.textContent = "Checking…";
+  showError("");
+  try {
+    await saving;
+    const had = new Set((await api(`/api/list?id=${encodeURIComponent(id)}`)).items.map((i) => i.id));
+    const fresh = await api("/api/load", { url: id });
+    const n = fresh.items.filter((i) => !had.has(i.id)).length;
+    toast(n ? `${n} new in ${fresh.title}` : `Nothing new in ${fresh.title}`, false, 3000);
+    if ($(view).hidden) return; // you went elsewhere meanwhile
+    if (view === "home" && !n) await home();
+    else open(fresh);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Check for new";
+  }
+}
+
 $("lists").addEventListener("click", async (ev) => {
+  const check = ev.target.closest("[data-check]");
+  if (check) return checkNew(check.dataset.check, check, "home");
   const b = ev.target.closest(".list");
   if (b) api(`/api/list?id=${encodeURIComponent(b.dataset.id)}`).then(open).catch((e) => showError(e.message));
 });
@@ -101,7 +133,7 @@ function open(state) {
   cur = state;
   history = [];
   pinned = null;
-  $("apply-status").textContent = ""; // about the list open before
+  $("apply-status").textContent = $("review-lists").textContent = ""; // about the list open before
   location.hash = cur.id;
   renderSort();
   return Promise.resolve();
@@ -112,9 +144,11 @@ function renderSort() {
   const item = current();
   if (!item) return review();
   show("sort");
-  const n = counts(), left = queue().length + (pinned && !queue().some((i) => i.id === pinned) ? 1 : 0);
+  const total = cur.items.length, sorted = total - queue().length, later = queue().filter((i) => cur.later.includes(i.id)).length;
+  $("apply-status").textContent = ""; // from an earlier send
   $("list-title").textContent = cur.title;
-  $("counts").innerHTML = `<b>${left}</b> left · ${n.remove} remove · ${n.export} to Digest · ${n.shelf} to Shelf · ${n.keep} keep${cur.later.length ? ` · ${queue().filter((i) => cur.later.includes(i.id)).length} later` : ""}`;
+  $("counts").innerHTML = `<b>${sorted}</b> of ${total} sorted${later ? ` · ${later} for later` : ""}`;
+  Object.assign($("progress"), { max: total, value: sorted });
   const url = linkOf(item);
   $("card").innerHTML = `
     <a class="thumb" href="${url}" target="_blank" rel="noopener">
@@ -127,7 +161,10 @@ function renderSort() {
   if (next) Object.assign(new Image(), { referrerPolicy: "no-referrer", src: thumbOf(next) });
   showMeta(item);
   if (next && !next.posted) meta(next.id);
+  $("to-review").textContent = pending() ? `Review · ${pending()}` : "Review";
   $("undo").disabled = !history.length;
+  const last = history.at(-1);
+  $("last").innerHTML = last ? `<b class="c-${last.choice}">${LABEL[last.choice]}:</b> ${esc(last.what)}` : "";
   const goneLeft = queue().filter(gone).length;
   $("drop-gone").hidden = !goneLeft;
   $("drop-gone").textContent = `Remove ${goneLeft} unavailable`;
@@ -171,7 +208,7 @@ addEventListener("beforeunload", (e) => { if (unsaved) e.preventDefault(); });
 function decide(choice) {
   const item = current();
   if (!item) return;
-  history.push({ prev: { [item.id]: cur.choice[item.id] }, later: [...cur.later], pin: item.id });
+  history.push({ prev: { [item.id]: cur.choice[item.id] }, later: [...cur.later], pin: item.id, choice, what: item.title });
   if (choice === "later") cur.later = [...cur.later.filter((id) => id !== item.id), item.id];
   else cur.choice[item.id] = choice;
   pinned = null;
@@ -198,23 +235,10 @@ document.querySelector(".choices").addEventListener("click", (ev) => {
 });
 $("undo").addEventListener("click", undo);
 $("to-review").addEventListener("click", review);
-$("sync").addEventListener("click", async (ev) => { // keeps your choices; picks up videos added or removed on YouTube
-  const btn = ev.currentTarget;
-  btn.disabled = true;
-  btn.textContent = "Syncing…";
-  showError("");
-  try {
-    open(await api("/api/load", { url: cur.id }));
-  } catch (e) {
-    showError(e.message);
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Sync";
-  }
-});
+$("sync").addEventListener("click", (ev) => checkNew(cur.id, ev.currentTarget, "sort"));
 $("drop-gone").addEventListener("click", () => {
   const items = queue().filter(gone);
-  history.push({ prev: Object.fromEntries(items.map((i) => [i.id, undefined])), later: [...cur.later], pin: null }); // one Undo puts them all back
+  history.push({ prev: Object.fromEntries(items.map((i) => [i.id, undefined])), later: [...cur.later], pin: null, choice: "remove", what: `${items.length} unavailable` }); // one Undo puts them all back
   for (const i of items) cur.choice[i.id] = "remove";
   pinned = null;
   save();
@@ -235,39 +259,37 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // --- Review and apply ---
+// Each group has its own button: send now, think about the rest later. Nothing leaves before a button is pressed.
 function review() {
   show("review");
-  $("back-sort").hidden = !current();
-  const group = (choice) => cur.items.filter((i) => cur.choice[i.id] === choice);
-  const section = (choice) => {
-    const items = group(choice);
-    return items.length ? `<section><p class="eyebrow">${LABEL[choice]} · ${items.length}</p><ul>${items.map((i) => `<li><span><a href="${esc(linkOf(i))}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Unsort</button></li>`).join("")}</ul></section>` : "";
-  };
   const left = queue().length;
-  $("review-lists").innerHTML = (section("export") + section("shelf") + section("remove") || `<p>Nothing to send or remove.</p>`) +
-    `<p class="muted">${group("keep").length} staying in ${esc(cur.title)}${left ? ` · ${left} not sorted yet` : ""}</p>`;
-  updateApply();
-}
-
-// One row per action, each on its own: send now, think about the rest later. Nothing leaves before a button is pressed.
-function updateApply() {
-  const n = counts(), videos = (k) => `${k} ${k === 1 ? "video" : "videos"}`;
-  const set = (id, k, text) => {
-    Object.assign($(id), { textContent: text, disabled: !k });
-    $(id).parentElement.hidden = !k;
-  };
-  set("send-digest", n.export, `Send ${videos(n.export)} to the Digest`);
-  set("send-shelf", n.shelf, `Send ${videos(n.shelf)} to the Shelf`);
-  set("apply", n.remove, `Remove ${videos(n.remove)} from ${cur.title}`);
-  $("mark-sent").hidden = !(n.export || n.shelf);
-  $("mark-label").textContent = `Once sent, move them to Remove (they stay in ${cur.title} until you remove them)`;
-  $("apply-panel").hidden = !(n.export || n.shelf || n.remove) && !$("apply-status").textContent;
+  $("back-sort").hidden = !left;
+  $("review-of").textContent = `${cur.title}${left ? ` · ${left} not sorted yet` : ""}`;
+  const group = (choice) => cur.items.filter((i) => cur.choice[i.id] === choice);
+  const rows = (items) => `<ul>${items.map((i) => `<li><span><a href="${esc(linkOf(i))}" target="_blank" rel="noopener">${esc(i.title)}</a> <span class="muted">${esc(i.channel)}</span></span><button class="link-btn" data-undo="${esc(i.id)}" type="button">Sort again</button></li>`).join("")}</ul>`;
+  const section = (choice, items, button, body = rows(items)) => (items.length ? `<section><div class="group-head"><h2>${LABEL[choice]} · ${items.length}</h2>${button}</div>${body}</section>` : "");
+  const toDigest = group("export"), toShelf = group("shelf"), toRemove = group("remove"), kept = group("keep");
+  const sent = toRemove.filter((i) => cur.sent?.includes(i.id)), unwanted = toRemove.filter((i) => !cur.sent?.includes(i.id));
+  const part = (name, items) => (items.length ? `<h3>${name} · ${items.length}</h3>${rows(items)}` : "");
+  const unfolded = $("review-lists").querySelector(".keeping")?.open;
+  $("review-lists").innerHTML =
+    section("export", toDigest, `<button class="btn" data-run="digest" type="button">Send to the Digest</button>`) +
+    section("shelf", toShelf, `<button class="btn" data-run="shelf" type="button">Send to the Shelf</button>`) +
+    section("remove", toRemove, `<button class="btn-ghost c-remove" data-run="remove" type="button">Remove from ${esc(cur.title)}</button>`,
+      sent.length ? part("Already sent", sent) + part("Not wanted", unwanted) : rows(toRemove)) +
+    (pending() ? "" : `<p class="none">${left ? "Nothing to send or remove yet." : `All done. <button class="btn-ghost" data-check type="button">Check for new</button>`}</p>`) +
+    (kept.length ? `<details class="fold keeping"${unfolded ? " open" : ""}><summary>Keeping · ${kept.length}</summary>${rows(kept)}</details>` : "");
+  $("mark-sent").hidden = !(toDigest.length || toShelf.length);
+  $("mark-label").textContent = `After sending, mark the videos for removal from ${cur.title}`;
 }
 
 // What happened to the sent videos in the playlist itself
-const afterSend = (marked) => (marked ? `Now under Remove, still in ${esc(cur.title)}.` : `Kept in ${esc(cur.title)}.`);
+const afterSend = (marked) => (marked ? "Now marked for removal." : `Kept in ${esc(cur.title)}.`);
 
 $("review-lists").addEventListener("click", (ev) => {
+  const act = ev.target.closest("[data-run]"), check = ev.target.closest("[data-check]");
+  if (act) return { digest: sendDigest, shelf: sendShelf, remove: removeMarked }[act.dataset.run]();
+  if (check) return checkNew(cur.id, check, "review");
   const b = ev.target.closest("[data-undo]");
   if (!b) return;
   delete cur.choice[b.dataset.undo];
@@ -277,9 +299,9 @@ $("review-lists").addEventListener("click", (ev) => {
 
 // One button's work: buttons off meanwhile; afterwards the list is read again and the review redrawn.
 async function run(work) {
-  const buttons = document.querySelectorAll("#apply-panel button");
-  for (const b of buttons) b.disabled = true;
+  for (const b of document.querySelectorAll("#review button")) b.disabled = true;
   showError("");
+  scrollTo(0, 0); // progress and result show at the top
   try {
     await saving;
     $("apply-status").innerHTML = await work($("apply-status"));
@@ -289,10 +311,11 @@ async function run(work) {
   }
   $("apply-status").dataset.saved = "";
   cur = await api(`/api/list?id=${encodeURIComponent(cur.id)}`).catch(() => cur);
+  $("back-sort").disabled = false;
   review();
 }
 
-$("send-digest").addEventListener("click", () => run(async (status) => {
+const sendDigest = () => run(async (status) => {
   const mark = $("remove-exported").checked;
   const res = await api("/api/apply", { id: cur.id }); // backs the list up and writes the export file
   status.dataset.saved = `Download links: ${download(res.items, "txt")} ${download(res.items, "json")}`;
@@ -304,19 +327,19 @@ $("send-digest").addEventListener("click", () => run(async (status) => {
     if (r.dup) dup++;
   }
   return [sent > dup && `Added ${sent - dup} to the Digest queue.`, dup && `${dup} already in the Digest.`,
-    afterSend(mark), `<br>${status.dataset.saved}`].filter(Boolean).join(" ");
-}));
+    afterSend(mark), status.dataset.saved].filter(Boolean).join(" ");
+});
 
-$("send-shelf").addEventListener("click", () => run(async (status) => {
+const sendShelf = () => run(async (status) => {
   status.textContent = `Putting ${counts().shelf} on the Shelf…`; // thumbnails are copied, so a few seconds
   const mark = $("remove-exported").checked;
   const r = await api("/api/send-shelf", { id: cur.id, removeSent: mark });
   return [r.added.length && `Added ${r.added.length} to the Shelf.`, r.dup.length && `${r.dup.length} already on the Shelf.`, afterSend(mark), `<a href="/digest/shelf/">Open the Shelf</a>`].filter(Boolean).join(" ");
-}));
+});
 
-$("apply").addEventListener("click", () => {
-  const rm = counts().remove;
-  if (!confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}? The list is backed up first, but this can't be undone.`)) return;
+function removeMarked() {
+  const rm = counts().remove, sent = cur.items.filter((i) => cur.choice[i.id] === "remove" && cur.sent?.includes(i.id)).length;
+  if (!confirm(`Remove ${rm} video${rm > 1 ? "s" : ""} from ${cur.title}${sent ? ` (${sent} already sent, ${rm - sent} not wanted)` : ""}? The list is backed up first, but this can't be undone.`)) return;
   run(async (status) => {
     const res = await api("/api/apply", { id: cur.id }); // the backup
     let done = 0, failed = 0;
@@ -329,9 +352,9 @@ $("apply").addEventListener("click", () => {
       failed += r.failed.length;
       if (i + BATCH < res.remove.length) await new Promise((r) => setTimeout(r, 1000)); // a pause between requests
     }
-    return [done && `Removed ${done} from ${esc(cur.title)}.`, failed && `<span class="c-remove">${failed} couldn't be removed; they stay marked Remove, so pressing Remove tries again.</span>`, `Backup: <code>${esc(res.backup)}</code>`].filter(Boolean).join(" ");
+    return [done && `Removed ${done} from ${esc(cur.title)}.`, failed && `<span class="c-remove">${failed} failed: press Remove to try again.</span>`, `<details class="fold"><summary>Backup</summary><code>${esc(res.backup)}</code></details>`].filter(Boolean).join(" ");
   });
-});
+}
 
 function download(items, ext) {
   const text = ext === "json" ? JSON.stringify(items, null, 1) : items.map((i) => i.url).join("\n") + "\n";
