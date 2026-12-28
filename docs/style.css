@@ -234,7 +234,7 @@ dialog textarea { padding: 12px 16px; border: 1px solid var(--border); border-ra
   .app-link { padding: 0 11px; }
   .worker { padding-right: 0; }
   body.view-entry .back { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -4px -14px -4px -12px; color: var(--text); font-size: 22px; }
-  body.is-owner .add-form, body.is-owner .sort-link { display: none !important; } /* Sort runs on the PC */
+  body.is-owner .add-form { display: none !important; }
   .layout { display: block; width: 100%; padding: 0 16px; }
   .filters { position: static; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: 4px 0 12px; }
   .filters .eyebrow { display: none; }
@@ -263,6 +263,7 @@ dialog textarea { padding: 12px 16px; border: 1px solid var(--border); border-ra
   .takeaways .ts, blockquote .ts { display: inline-block; padding: 12px 0 12px 10px; margin: -12px 0; } /* bigger tap area, same look */
   dialog { margin: auto 0 0; width: 100%; max-width: none; border-radius: 1.25rem 1.25rem 0 0; border-width: 1px 0 0; padding-bottom: 28px; }
 }
+@media (max-width: 999px) and (pointer: coarse) { body.is-owner .sort-link { display: none !important; } } /* phones: Sort runs on the PC */
 /* Narrow entry column (phones, small windows): diagram runs top to bottom so arrows never dangle */
 @container (max-width: 520px) {
   .flow { flex-direction: column; align-items: stretch; gap: 4px; }
