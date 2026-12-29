@@ -27,7 +27,7 @@ function atTime(url, source, t) {
 }
 
 const KIND = { watch: "Watch", skim: "Skim", skip: "Skip" };
-const state = { shelved: new Set(), rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {}, selecting: false, picked: new Set(), redo: new Map() };
+const state = { shelved: new Set(), rows: [], inbox: [], worker: {}, filter: "all", cache: {}, lib: { groups: [], archived: [] }, archived: new Set(), jobs: {}, editable: false, digests: {}, selecting: false, picked: new Set(), redo: new Map(), retried: new Map() };
 
 // Owner mode: open the page once with ?owner on each of your devices.
 const params = new URLSearchParams(location.search);
@@ -52,7 +52,8 @@ async function load() {
   state.inbox = [];
   state.redo = new Map(); // entries whose issue is open again: Reprocess
   for (const i of issues) {
-    const names = i.labels.map((l) => l.name);
+    // the browser reuses GitHub's answer for a minute: labels from before Try again no longer hold
+    const names = Date.parse(i.updated_at) < state.retried.get(i.number) ? [] : i.labels.map((l) => l.name);
     if (i.pull_request) continue;
     if (names.includes("status")) { // {"at", "state", "n", "step", "since"}; older workers wrote only the time
       let beat;
@@ -198,7 +199,7 @@ setInterval(async () => {
     const changed = [w.state, w.n, w.step].join() !== [state.worker.state, state.worker.n, state.worker.step].join();
     state.worker = w;
     if (!changed) workerStatus();
-    else if (w.state === "idle") load();
+    else if (w.state === "idle") { load(); setTimeout(load, 61000); } // the first may still get GitHub's answer from before
     else render();
   } catch {}
 }, 5000);
@@ -495,6 +496,8 @@ function render() {
   const m = location.hash.match(/^#\/[eq]\/(\d+)/); // e: entry, q: link still waiting in the queue
   const g = location.hash.match(/^#\/g\/(\d+)/);
   const board = location.hash === "#/groups";
+  const busy = online() && state.worker.state === "processing" && state.inbox.find((i) => i.n === state.worker.n);
+  if (busy) busy.status = "processing"; // the worker knows before GitHub's labels show it
   if (g) state.filter = `g:${g[1]}`;
   else if (board && state.filter.startsWith("g:")) state.filter = "all";
   if (state.filter.startsWith("g:") && !group(state.filter.slice(2))) state.filter = "all"; // deleted
@@ -831,10 +834,13 @@ $("entry").addEventListener("click", (ev) => {
     return;
   }
   if (ev.target.closest("[data-retry]")) {
-    const n = +location.hash.slice(4);
-    fetch(`${LOCAL}/api/lib/retry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n }) })
-      .then((r) => r.json().then((d) => { if (!r.ok) throw new Error(d.error); toast("Trying again"); setTimeout(load, 3000); }))
-      .catch((e) => toast(e instanceof TypeError ? "Can't reach the worker on your PC." : e.message));
+    const n = +location.hash.slice(4), it = state.inbox.find((i) => i.n === n);
+    state.retried.set(n, Date.now());
+    it.status = "pending"; // at once: the worker needs a few seconds to answer
+    render();
+    localPost("/api/lib/retry", { n })
+      .then(() => { toast("Trying again"); setTimeout(load, 3000); })
+      .catch((e) => { state.retried.delete(n); load(); toast(failure(e)); });
     return;
   }
   const t = ev.target.closest("[data-ungroup], [data-archive], [data-digest], [data-rename], [data-delete]");
