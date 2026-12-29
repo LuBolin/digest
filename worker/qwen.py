@@ -1,6 +1,6 @@
 """Qwen Omni watches the whole video, sound included, and returns a timestamped log of what is said and shown.
 
-Off unless DASHSCOPE_API_KEY is set. Any failure returns [] so the worker falls back to Whisper.
+Used when Whisper hears no speech. Off unless DASHSCOPE_API_KEY is set. Any failure returns [], and the entry is written from frames alone.
 """
 import base64
 import json
@@ -49,7 +49,7 @@ def watch(video: Path, work: Path, cache: Path = None):
             cache.write_text(json.dumps({"model": MODEL, "lines": lines}, ensure_ascii=False), encoding="utf-8")
         return lines
     except Exception as e:
-        log.warning("Qwen watcher failed (%s); using Whisper", e)
+        log.warning("Qwen watcher failed (%s)", e)
         return []
 
 

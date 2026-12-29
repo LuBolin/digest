@@ -3,7 +3,7 @@
 Three pages, side by side in the top bar:
 
 - **Digest** (https://lubolin.github.io/digest/): paste links to posts and videos (YouTube, Bilibili, X, Xiaohongshu, any web page).
-  A worker on my PC downloads each one, has Qwen Omni watch the video (or Whisper transcribe it), looks at key frames, and writes
+  A worker on my PC downloads each one, has Whisper transcribe the video (or Qwen Omni watch it, if it has no speech), looks at key frames, and writes
   a short entry: verdict, TL;DR, takeaways, tools, quotes.
 - **Shelf** (https://lubolin.github.io/shelf/ → `/digest/shelf/`): things kept to look at again: links, searches, text, pictures. Private. No AI.
 - **Sort** (https://lubolin.github.io/sort/ → the worker on this PC): clear out a YouTube or Bilibili list into the other two.
@@ -38,7 +38,7 @@ All settings live in one `.env` file outside the repo, named by the `DIGEST_ENV`
 its default; empty values use the default. The running worker reloads the file when it's saved.
 
 ```
-DASHSCOPE_API_KEY=      # Qwen Omni watches videos (~$0.17/hour of video, intl price); empty: local Whisper
+DASHSCOPE_API_KEY=      # Qwen Omni watches videos without speech (~$0.17/hour of video, intl price); empty: off
 QWEN_BASE_URL=          # empty: Singapore; mainland keys (bailian.console.aliyun.com): https://dashscope.aliyuncs.com/compatible-mode/v1
 DIGEST_POLL_SECONDS=60  # seconds between checks for new links (min 10)
 DIGEST_REPO=LuBolin/digest

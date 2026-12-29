@@ -6,6 +6,7 @@ import os
 import re
 import ssl
 import subprocess
+import sysconfig
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
@@ -313,31 +314,31 @@ def fetch_web(url, work, code):
     return item
 
 
-_whisper = None
+# Windows looks for the GPU libraries of the nvidia-* packages on PATH only
+CUDA_DIRS = [str(d) for d in Path(sysconfig.get_path("purelib"), "nvidia").glob("*/bin")]
+os.environ["PATH"] = os.pathsep.join([*CUDA_DIRS, os.environ.get("PATH", "")])
 
 
 def transcribe(video: Path, model_name="large-v3-turbo"):
     """Timestamped transcript from the video's audio, on the GPU when it can."""
-    global _whisper
     from faster_whisper import WhisperModel
 
-    if _whisper is None:
-        try:
-            _whisper = WhisperModel(model_name, device="cuda", compute_type="float16")
-        except Exception as e:
-            log.info("GPU Whisper unavailable (%s); using CPU", e)
-            _whisper = WhisperModel(model_name, device="cpu", compute_type="int8")
+    # loaded per video, not kept: the worker runs all day and would hold GPU memory
+    try:
+        whisper = WhisperModel(model_name, device="cuda", compute_type="float16")
+    except Exception as e:
+        log.info("GPU Whisper unavailable (%s); using CPU", e)
+        whisper = WhisperModel(model_name, device="cpu", compute_type="int8")
     for attempt in (1, 2):
         try:
-            segments, _ = _whisper.transcribe(str(video), vad_filter=True)
+            segments, _ = whisper.transcribe(str(video), vad_filter=True)
             lines = [(round(s.start, 1), s.text.strip()) for s in segments if s.text.strip() and s.no_speech_prob < 0.6]
             # Music-only videos come back as "." or a stray phrase: treat that as no speech.
             return lines if sum(c.isalnum() for _, text in lines for c in text) >= 20 else []
         except Exception as e:
             if attempt == 1 and any(k in str(e).lower() for k in ("cublas", "cudnn", "cuda")):
-                # shortcut: CPU is several times slower; `pip install nvidia-cublas-cu12 nvidia-cudnn-cu12` enables the GPU.
-                log.info("GPU libraries missing (%s); using CPU", e)
-                _whisper = WhisperModel(model_name, device="cpu", compute_type="int8")
+                log.info("GPU Whisper failed (%s); using CPU, several times slower", e)  # e.g. a game holds the memory
+                whisper = WhisperModel(model_name, device="cpu", compute_type="int8")
                 continue
             log.info("no transcript for %s: %s", video, e)  # no audio track, or audio it can't decode
             return []

@@ -158,6 +158,19 @@ def beat_forever():
         time.sleep(2)  # steps that follow each other closely share one update
 
 
+def video_text(video, url, work):
+    """(transcript, what made it). Whisper first: it's free. Qwen, which is paid, only when Whisper hears no speech."""
+    step("Transcribing")
+    lines = sources.transcribe(video, WHISPER)
+    if lines:
+        return lines, f"whisper-{WHISPER}"
+    if os.environ.get("DASHSCOPE_API_KEY"):
+        step("Watching the video")
+    saved = STATE / "qwen" / f"{hashlib.sha1(sources.canonical(url).encode()).hexdigest()[:20]}.json"  # one per video
+    lines = qwen.watch(video, work / "qwen", saved)
+    return lines, qwen.MODEL if lines else ""
+
+
 def build_entry(url, note, work, n, added):
     import summarize  # imported late so --help works without an API key
 
@@ -167,14 +180,7 @@ def build_entry(url, note, work, n, added):
     moments = []
     watched = ""  # what turned the video into text, shown on the page next to the writing AI
     if item.video:
-        step("Watching the video" if os.environ.get("DASHSCOPE_API_KEY") else "Transcribing")
-        saved = STATE / "qwen" / f"{hashlib.sha1(sources.canonical(url).encode()).hexdigest()[:20]}.json"  # one per video
-        item.transcript = qwen.watch(item.video, work / "qwen", saved)
-        watched = qwen.MODEL if item.transcript else ""
-        if not item.transcript:
-            step("Transcribing")
-            item.transcript = sources.transcribe(item.video, WHISPER)
-            watched = f"whisper-{WHISPER}" if item.transcript else ""
+        item.transcript, watched = video_text(item.video, url, work)
         step("Picking frames")
         if item.transcript:
             moments = [{"t": int(m.t), "caption": m.caption} for m in summarize.pick_moments(item, MODEL)]

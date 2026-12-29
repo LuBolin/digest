@@ -2,3 +2,5 @@ pydantic>=2
 yt-dlp>=2026.10
 faster-whisper>=1.2
 certifi
+nvidia-cublas-cu12>=12.9; sys_platform == "win32"  # Whisper on an NVIDIA GPU; without one it uses the CPU
+nvidia-cudnn-cu12>=9; sys_platform == "win32"

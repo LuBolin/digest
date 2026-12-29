@@ -172,11 +172,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(asked) == 4
     qwen.ask = lambda piece: (_ for _ in ()).throw(OSError("down"))
     qwen.MODEL = "qwen-other"
-    assert qwen.watch(Path("v.mp4"), Path(tmp), saved) == []  # a failure saves nothing, falls back to Whisper
+    assert qwen.watch(Path("v.mp4"), Path(tmp), saved) == []  # a failure saves nothing
     assert json.loads(saved.read_text(encoding="utf-8"))["model"] == "qwen-next"
     qwen.shrink, qwen.ask, qwen.MODEL = _real_q[:3]
     if _real_q[3] is None:
         del os.environ["DASHSCOPE_API_KEY"]
+
+# Whisper first; Qwen (paid) only for a video without speech
+_real_v = digest.sources.transcribe, qwen.watch
+paid = []
+qwen.watch = lambda *a: paid.append(a) or [(1.0, "SEE: a slide")]
+digest.sources.transcribe = lambda video, model: [(0.0, "hello")]
+assert digest.video_text("v", "u", Path(".")) == ([(0.0, "hello")], f"whisper-{digest.WHISPER}") and not paid
+digest.sources.transcribe = lambda video, model: []
+assert digest.video_text("v", "u", Path(".")) == ([(1.0, "SEE: a slide")], qwen.MODEL) and len(paid) == 1
+qwen.watch = lambda *a: []
+assert digest.video_text("v", "u", Path(".")) == ([], "")
+digest.sources.transcribe, qwen.watch = _real_v
 
 import sorter  # noqa: E402
 
