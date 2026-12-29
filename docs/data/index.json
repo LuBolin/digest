@@ -1,5 +1,23 @@
 [
  {
+  "n": 9,
+  "title": "Programmers Need to Rethink Programming",
+  "source": "BILI",
+  "added": "2026-12-29T03:10:52Z",
+  "processed": "2026-12-29T03:24:02+00:00",
+  "duration": 550.08,
+  "key": "BILI:BV1CqS8zAEAz",
+  "verdict": "Useful overview of AI-assisted software development",
+  "kind": "skim",
+  "kinds": [
+   "idea",
+   "insight",
+   "tip",
+   "trend"
+  ],
+  "original_title": "程序员需要重新理解编程"
+ },
+ {
   "n": 8,
   "title": "How Long Can a $500K Tech Salary Last?",
   "source": "BILI",

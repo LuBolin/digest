@@ -1,0 +1,128 @@
+{
+ "n": 9,
+ "url": "https://www.bilibili.com/video/BV1CqS8zAEAz/?trackid=web_pegasus_0.router-web-pegasus-2479516-gfll4.1798513818447.556&vd_source=860a1d46eb151dfae40622bfee3e0cb9",
+ "source": "BILI",
+ "author": "降星驰",
+ "duration": 550.08,
+ "thumb": "http://i0.hdslb.com/bfs/archive/5e5de5dcb31a2faf9e74bbe3c4de40b0d3cd55db.jpg",
+ "note": "",
+ "added": "2026-12-29T03:10:52Z",
+ "processed": "2026-12-29T03:24:02+00:00",
+ "title": "Programmers Need to Rethink Programming",
+ "verdict": {
+  "kind": "skim",
+  "text": "Useful overview of AI-assisted software development",
+  "watch_from": 300.0
+ },
+ "tldr": "AI makes software creation accessible, but unmanaged complexity and bad code can spread rapidly through a project. The programmer’s role shifts from writing code to designing prompts, tools, repositories, and environments that help AI produce good code.",
+ "diagram": {
+  "title": "From Prompts to Delegation",
+  "steps": [
+   "AI lowers barriers",
+   "Bad code compounds",
+   "Build a repo harness",
+   "Delegate proactive work"
+  ]
+ },
+ "takeaways": [
+  {
+   "type": "insight",
+   "text": "Adding features is easier than removing them because deletion requires understanding hidden dependencies.",
+   "t": 69.0
+  },
+  {
+   "type": "insight",
+   "text": "AI can reproduce and amplify a project’s existing bad patterns, turning poor code into systemic complexity.",
+   "t": 282.0
+  },
+  {
+   "type": "trend",
+   "text": "AI development is moving from prompt engineering toward harness, loop, and repository engineering.",
+   "t": 364.0
+  },
+  {
+   "type": "insight",
+   "text": "Software complexity grows faster than code volume, making human oversight of critical code still necessary.",
+   "t": 145.0
+  },
+  {
+   "type": "idea",
+   "text": "Proactive AI changes interaction from receiving responses to delegating work and handling escalated problems.",
+   "t": 480.0
+  },
+  {
+   "type": "tip",
+   "text": "Understand the model’s prompt and execution environment before choosing tools or workflows.",
+   "t": 540.0
+  }
+ ],
+ "quotes": [
+  {
+   "text": "程序员的工作已经从原来的写代码，变成了让AI写出好的代码",
+   "t": 172.0
+  },
+  {
+   "text": "一个是我们的所谓的提示词，一个是我们的所谓的运行环境",
+   "t": 542.0
+  }
+ ],
+ "mentions": [
+  {
+   "name": "XQC",
+   "kind": "person",
+   "what": "Game streamer making games",
+   "url": null,
+   "t": 0.0
+  },
+  {
+   "name": "Repo Harness",
+   "kind": "method",
+   "what": "Repository-level AI environment",
+   "url": null,
+   "t": 378.0
+  },
+  {
+   "name": "Harness Engineering",
+   "kind": "method",
+   "what": "Engineering AI work environments",
+   "url": null,
+   "t": 380.0
+  },
+  {
+   "name": "Proactive AI",
+   "kind": "concept",
+   "what": "AI that gathers context autonomously",
+   "url": null,
+   "t": 414.0
+  },
+  {
+   "name": "Codex",
+   "kind": "tool",
+   "what": "Coding agent and harness",
+   "url": null,
+   "t": 462.0
+  },
+  {
+   "name": "Transformer",
+   "kind": "technology",
+   "what": "Underlying model architecture",
+   "url": null,
+   "t": 308.0
+  }
+ ],
+ "tags": [
+  "ai-coding",
+  "software-engineering",
+  "developer-tools",
+  "complexity",
+  "harness-engineering"
+ ],
+ "original_title": "程序员需要重新理解编程",
+ "posted": "2026-12-25T03:00:00+00:00",
+ "avatar": "",
+ "watched": "whisper-large-v3-turbo",
+ "moments": [],
+ "key": "BILI:BV1CqS8zAEAz",
+ "ai": "codex",
+ "model": ""
+}
