@@ -371,6 +371,9 @@ function entryTools(n, waiting = false) {
     <button type="button" class="btn-ghost" data-archive title="Shortcut: E">${state.archived.has(n) ? "Unarchive" : "Archive"}</button>`}</div>`;
 }
 
+// Same login pages as LOGINS in worker/sorter.py
+const SITE_LOGIN = { BILI: "https://passport.bilibili.com/login", XHS: "https://www.xiaohongshu.com/explore" };
+
 // A link still in the queue: what is known so far, in the same place as an entry.
 function renderPending(n) {
   const box = $("entry"), it = state.inbox.find((i) => i.n === n);
@@ -397,7 +400,10 @@ function renderPending(n) {
   if (failed) { // the worker's comment says why
     fetch(`https://api.github.com/repos/${REPO}/issues/${n}/comments?per_page=100`).then((r) => (r.ok ? r.json() : [])).then((cs) => {
       const why = cs.map((c) => c.body).reverse().find((b) => b.startsWith("Failed"));
-      if (why && $("why") && location.hash === `#/q/${n}`) $("why").textContent = why.split("\n")[0];
+      if (!why || !$("why") || location.hash !== `#/q/${n}`) return;
+      $("why").textContent = why.split("\n")[0];
+      if (state.editable && SITE_LOGIN[it.source] && /login/.test(why) && !document.querySelector("[data-login]"))
+        $("why").insertAdjacentHTML("afterend", `<button type="button" class="btn-ghost" data-login="${it.source}">Log in to ${label(it.source)} ${ICON.out}</button>`);
     }).catch(() => {});
   }
 }
@@ -815,6 +821,15 @@ $("entry").addEventListener("change", (ev) => {
 $("entry").addEventListener("click", (ev) => {
   if (ev.target.closest("[data-cancel]")) return cancelLink(+location.hash.slice(4));
   if (ev.target.closest("[data-shelve]")) return shelveEntry(+ev.target.closest("[data-n]").dataset.n);
+  const site = ev.target.closest("[data-login]")?.dataset.login;
+  if (site) { // Firefox: its own login is used. Chrome and Edge encrypt theirs, so the worker opens a window of its own.
+    const firefox = navigator.userAgent.includes("Firefox/");
+    if (firefox) window.open(SITE_LOGIN[site], "_blank", "noopener");
+    localPost("/api/lib/login", { site, firefox })
+      .then(() => toast(firefox ? "Log in in the new tab, then press Try again here." : "Log in in the window that opens, close it, then press Try again here.", null, 15000))
+      .catch((e) => toast(failure(e)));
+    return;
+  }
   if (ev.target.closest("[data-retry]")) {
     const n = +location.hash.slice(4);
     fetch(`${LOCAL}/api/lib/retry`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n }) })

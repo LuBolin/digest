@@ -87,6 +87,7 @@ def env_mtime():
 
 
 load_settings()
+sorter.DIR = ENV_FILE.parent / "sorter"  # its login serves downloads too, also with --url and --once
 
 
 def now():
@@ -293,6 +294,8 @@ def waiting():
 
 def retry(body):
     """Try a failed link again from the page."""
+    if sorter.login["state"] in ("waiting", "reading"):  # its cookies are read once the window closes
+        raise ValueError("Close the login window first, then try again.")
     n = int(body.get("n", 0))
     if n not in waiting():
         raise ValueError(f"#{n} isn't waiting in the queue")
@@ -462,7 +465,7 @@ def main():
     library.WAITING = waiting
     threading.Thread(target=beat_forever, daemon=True).start()
     threading.Thread(target=shelve_forever, daemon=True).start()
-    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess, "retry": retry, "cancel": cancel}), daemon=True).start()
+    threading.Thread(target=sorter.serve, args=(ENV_FILE.parent, lambda: {"at": now(), **STATUS}, {"link": add_link, "reprocess": reprocess, "retry": retry, "cancel": cancel, "login": sorter.site_login}), daemon=True).start()
     seen = env_mtime()
     while True:
         if env_mtime() != seen:

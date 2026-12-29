@@ -302,6 +302,43 @@ with tempfile.TemporaryDirectory() as tmp:
         ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tLOGIN_INFO\tv", "www.youtube.com\tFALSE\t/\tFALSE\t0\ts\tx"]
     assert sorter.logged_in() and sorter.ydl().params["cookiefile"] == str(sorter.DIR / "cookies.txt")
 
+    # A failed Bilibili download names the login, and says so when a saved one was already used
+    def _refuse(*a, **k): raise _src.yt_dlp.utils.DownloadError("ERROR: HTTP Error 403: Forbidden")
+    _fy, _src.fetch_ytdlp = _src.fetch_ytdlp, _refuse
+    def why():
+        try: _src.fetch("https://b23.tv/x", Path(tmp), None)
+        except RuntimeError as e: return str(e)
+    assert why() == "Bilibili usually needs your login (HTTP Error 403: Forbidden)"  # a YouTube login doesn't count
+    sorter.write_cookies([{"domain": ".bilibili.com", "path": "/", "secure": True, "expires": 1.9e9, "name": "SESSDATA", "value": "v"}], sorter.DIR / "cookies.txt")
+    assert why() == "Bilibili refused it even with your saved login (HTTP Error 403: Forbidden)"
+    _src.fetch_ytdlp = _fy
+
+    # Bilibili downloads go in pieces and with that login; YouTube's go without it
+    class _Stop(Exception): pass
+    seen = []
+    def _spy(opts): seen.append(opts); raise _Stop
+    _yd, _src.yt_dlp.YoutubeDL = _src.yt_dlp.YoutubeDL, _spy
+    for code in ("BILI", "YT"):
+        try: _src.fetch_ytdlp("u", Path(tmp), code, None)
+        except _Stop: pass
+    _src.yt_dlp.YoutubeDL = _yd
+    assert seen[0]["http_chunk_size"] and "SESSDATA" in seen[0]["cookiefile"].getvalue() and "cookiefile" not in seen[1]
+
+    sorter.site_login({"site": "BILI", "firefox": True})
+    assert sorter.login_source() == "firefox"
+    (sorter.DIR / "login.json").unlink()
+    try:
+        sorter.site_login({"site": "WEB"})
+        raise AssertionError("opened a login for any site")
+    except ValueError:
+        pass
+    sorter.login["state"] = "waiting"
+    try:
+        digest.retry({"n": 1})
+        raise AssertionError("retried before the login was read")
+    except ValueError:
+        sorter.login["state"] = "idle"
+
 import library  # noqa: E402
 import summarize as _s  # noqa: E402
 

@@ -1,4 +1,5 @@
 """Find a link's source and fetch what it holds: video, images, text, transcript."""
+import io
 import json
 import logging
 import os
@@ -149,6 +150,8 @@ def fetch(url, work: Path, cookies_browser=None) -> Item:
         return fetch_x(url, work, cookies_browser)
     if code == "WEB":
         return fetch_web(url, work, code)
+    import sorter  # imported late: it imports this module
+
     try:
         return fetch_ytdlp(url, work, code, cookies_browser)
     except yt_dlp.utils.DownloadError as e:
@@ -157,8 +160,10 @@ def fetch(url, work: Path, cookies_browser=None) -> Item:
         if code in ("BILI", "XHS") and any(s in msg for s in ("No video formats", "Unsupported URL", "no video")):
             log.info("no video at %s; reading the page", url)
             return fetch_web(url, work, code)
-        if "403" in msg and code in ("BILI", "XHS"):
-            msg += " (this site usually needs your login: set COOKIES_FILE or COOKIES_BROWSER)"
+        if ("403" in msg or "cookies" in msg) and code in ("BILI", "XHS"):  # the page shows a Log in button for "login"
+            site = next(name for c, name, _ in SOURCES if c == code)
+            used = sorter.has_login(code, login_cookies())
+            msg = f"{site} {'refused it even with your saved login' if used else 'usually needs your login'} ({msg})"
         raise RuntimeError(msg) from None
 
 
@@ -195,8 +200,21 @@ def ytdlp_opts(work, cookies_browser):
     return opts
 
 
+def login_cookies():
+    """The cookies.txt text of the login shared with Sort, or ""."""
+    import sorter  # imported late: it imports this module
+
+    path = sorter.cookie_file()
+    return Path(path).read_text(encoding="utf-8") if path else ""
+
+
 def fetch_ytdlp(url, work, code, cookies_browser):
-    with yt_dlp.YoutubeDL(ytdlp_opts(work, cookies_browser)) as ydl:
+    opts = ytdlp_opts(work, cookies_browser)
+    if code == "BILI":
+        opts["http_chunk_size"] = 10 << 20  # some of its servers answer 403 to a request for a whole file
+    if code in ("BILI", "XHS") and "cookiefile" not in opts:
+        opts["cookiefile"] = io.StringIO(login_cookies() or "# Netscape HTTP Cookie File\n")  # a copy: yt-dlp writes its file back, which could undo a new login
+    with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
     if info.get("_type") == "playlist":  # multi-part posts: take the first part
         info = (info.get("entries") or [{}])[0]

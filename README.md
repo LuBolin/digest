@@ -30,6 +30,8 @@ claude auth login    # only for DIGEST_AI=claude
 ```
 
 A failed link is retried once on the next check; a second failure labels it `failed`.
+If Bilibili or Xiaohongshu may want your login, the failed link shows **Log in to Bilibili** (on the PC): log in, then
+**Try again**. Downloads from these two sites use the same login as [Sort](#sort).
 
 All settings live in one `.env` file outside the repo, named by the `DIGEST_ENV` user variable
 (default `%USERPROFILE%\.digest.env`). On my PC that's `W:\Digest\.env`, which lists every setting with

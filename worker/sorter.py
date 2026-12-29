@@ -41,6 +41,10 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".j
 CHOICES = {"remove", "keep", "export", "shelf"}  # export: to the Digest
 LOGIN_HINT = "needs your YouTube login: press Log in at the top"
 LOGIN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https://www.youtube.com/"
+# source code -> (site, login page, the cookie a login leaves). The Digest page has the BILI and XHS links too (SITE_LOGIN).
+LOGINS = {"YT": ("youtube.com", LOGIN_URL, "LOGIN_INFO"),
+          "BILI": ("bilibili.com", "https://passport.bilibili.com/login", "SESSDATA"),
+          "XHS": ("xiaohongshu.com", "https://www.xiaohongshu.com/explore", "web_session")}
 BROWSERS = [r"C:\Program Files\Google\Chrome\Application\chrome.exe",
             os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"]
@@ -188,7 +192,7 @@ def login_source():
 
 
 def firefox_cookies():
-    """Google and YouTube cookies from your newest Firefox profile. Copies the write-ahead log too:
+    """Google, YouTube, Bilibili and Xiaohongshu cookies from your newest Firefox profile. Copies the write-ahead log too:
     a login you just made can sit there for minutes (yt-dlp's own reader copies only the main file)."""
     dbs = [db for d in FIREFOX_DIRS for db in Path(d).glob("*/cookies.sqlite")]
     if not dbs:
@@ -202,7 +206,7 @@ def firefox_cookies():
         try:
             ms = con.execute("PRAGMA user_version").fetchone()[0] >= 16  # Firefox 142+ stores expiry in milliseconds
             rows = con.execute("SELECT host, path, isSecure, expiry, name, value FROM moz_cookies WHERE NOT INSTR(originAttributes, 'userContextId=') "
-                               "AND (host LIKE '%youtube.com' OR host LIKE '%google.com' OR host LIKE '%bilibili.com')").fetchall()
+                               "AND (host LIKE '%youtube.com' OR host LIKE '%google.com' OR host LIKE '%bilibili.com' OR host LIKE '%xiaohongshu.com')").fetchall()
         finally:
             con.close()
     return [{"domain": h, "path": p, "secure": bool(sec), "expires": (e or 0) / (1000 if ms else 1), "name": n, "value": v}
@@ -210,14 +214,13 @@ def firefox_cookies():
 
 
 def sync_firefox():
-    """Copy Firefox's YouTube and Bilibili logins to cookies.txt. True if it has one."""
+    """Copy Firefox's logins to cookies.txt. True if it has one."""
     try:
         cookies = firefox_cookies()
     except (RuntimeError, OSError, sqlite3.Error) as e:
         log.warning("Couldn't read Firefox's cookies: %s", e)
         return False
-    if not any((c["name"] == "LOGIN_INFO" and c["domain"].endswith("youtube.com")) or
-               (c["name"] == "SESSDATA" and c["domain"].endswith("bilibili.com")) for c in cookies):
+    if not any(c["name"] == name and c["domain"].endswith(site) for c in cookies for site, _, name in LOGINS.values()):
         return False
     write_cookies(cookies, DIR / "cookies.txt")
     return True
@@ -237,22 +240,44 @@ def browser_exe():
     return exe
 
 
-def run_login():
+def has_login(code, cookies):
+    """Whether this cookies.txt text holds a login for the site."""
+    site, _, name = LOGINS[code]
+    return any(row.split("\t")[0].endswith(site) and f"\t{name}\t" in row for row in cookies.splitlines())
+
+
+def site_login(body):
+    """Log in on a failed Digest link. Firefox: the page opens the site itself, and downloads read Firefox's login from
+    now on. Other browsers: a window of its own, as in Sort."""
+    code = body.get("site")
+    if code not in LOGINS:
+        raise ValueError("No login for this site")
+    if body.get("firefox"):
+        (DIR / "login.json").write_text(json.dumps({"source": "firefox"}), encoding="utf-8")
+    elif login["state"] not in ("waiting", "reading"):
+        browser_exe()  # none installed: say so on the page
+        login.update(state="waiting", message="Opening the login window…")
+        threading.Thread(target=run_login, args=(code,), daemon=True).start()
+    return {"ok": True}
+
+
+def run_login(code="YT"):
     """Open a browser window with a profile of its own; once you close it, copy its cookies to cookies.txt.
     The profile stays, so logging in again later is usually one click."""
     profile = DIR / "browser"
+    _, url, name = LOGINS[code]
     try:
         login.update(state="waiting", message="Log in in the window that opened, then close it.")
         subprocess.run([browser_exe(), f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
-                        "--new-window", LOGIN_URL])
+                        "--new-window", url])
         login.update(state="reading", message="Reading your login…")
         cookies = read_cookies(profile)
         write_cookies(cookies, DIR / "cookies.txt")
-        ok = any(c["name"] == "LOGIN_INFO" for c in cookies)
+        ok = any(c["name"] == name for c in cookies)
         if ok:
             (DIR / "login.json").write_text(json.dumps({"source": "window"}), encoding="utf-8")
         login.update(state="done" if ok else "error",
-                     message="Logged in." if ok else "No YouTube login found. Log in, then close the window.")
+                     message="Logged in." if ok else "No login found. Log in, then close the window.")
         log.info("Sorter login: %s", login["message"])
     except Exception as e:
         log.exception("Sorter login failed")
