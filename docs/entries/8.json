@@ -1,0 +1,154 @@
+{
+ "n": 8,
+ "url": "https://b23.tv/DY43BQg",
+ "source": "BILI",
+ "author": "Leo自由生活",
+ "duration": 959.773,
+ "thumb": "http://i0.hdslb.com/bfs/archive/2209bf8cb427baf0ccc9edab0c16745f12d66425.jpg",
+ "note": "",
+ "added": "2026-12-28T14:34:47Z",
+ "processed": "2026-12-29T02:53:02+00:00",
+ "title": "How Long Can a $500K Tech Salary Last?",
+ "verdict": {
+  "kind": "skim",
+  "text": "Provocative AI labor-market thesis with practical personal-finance advice.",
+  "watch_from": null
+ },
+ "tldr": "A Google engineer argues that AI agents are eroding software engineering’s traditional moat, especially for junior and conventional backend roles. He expects credentialed, accountable, relationship-based professions to hold up better, and recommends staying invested, avoiding excessive housing leverage, prioritizing valued spending, and exercising.",
+ "diagram": {
+  "title": "AI reshapes career risk",
+  "steps": [
+   "Agents automate coding",
+   "Junior roles disappear",
+   "Trust becomes valuable",
+   "Build personal resilience"
+  ]
+ },
+ "takeaways": [
+  {
+   "type": "insight",
+   "text": "AI-generated code and system designs increasingly shift engineers from implementation toward requirements, review, and undocumented organizational knowledge.",
+   "t": 142.0
+  },
+  {
+   "type": "trend",
+   "text": "Entry-level software work faces sharper pressure because AI can generate and verify code without licensing barriers.",
+   "t": 260.0
+  },
+  {
+   "type": "insight",
+   "text": "Jevons’ paradox may increase software demand, but the added demand could flow to chips, data centers, and models instead of human labor.",
+   "t": 337.0
+  },
+  {
+   "type": "insight",
+   "text": "Licensed responsibility and client trust may protect senior doctors, lawyers, auditors, and salespeople more than raw intelligence does.",
+   "t": 550.0
+  },
+  {
+   "type": "tip",
+   "text": "Keep housing payments below roughly 30% of after-tax income if buying a home.",
+   "t": 748.0
+  },
+  {
+   "type": "tip",
+   "text": "Cut spending selectively: preserve purchases that create real happiness and reduce low-value consumption.",
+   "t": 748.0
+  },
+  {
+   "type": "tip",
+   "text": "Maintain diversified investments and long-term physical fitness as buffers against labor-market uncertainty.",
+   "t": 748.0
+  }
+ ],
+ "quotes": [
+  {
+   "text": "没有人类工程师可以看得过来了",
+   "t": 75.0
+  },
+  {
+   "text": "Stay Healthy, Stay Invested",
+   "t": 935.0
+  }
+ ],
+ "mentions": [
+  {
+   "name": "Google",
+   "kind": "company",
+   "what": "Speaker’s employer",
+   "url": null,
+   "t": 1.0
+  },
+  {
+   "name": "Reddit",
+   "kind": "platform",
+   "what": "Jevons’ paradox discussion",
+   "url": null,
+   "t": 337.0
+  },
+  {
+   "name": "Jevons’ paradox",
+   "kind": "concept",
+   "what": "Demand rebound after efficiency",
+   "url": null,
+   "t": 349.0
+  },
+  {
+   "name": "OpenAI",
+   "kind": "company",
+   "what": "AI employer example",
+   "url": null,
+   "t": 668.0
+  },
+  {
+   "name": "Anthropic",
+   "kind": "company",
+   "what": "AI employer example",
+   "url": null,
+   "t": 669.0
+  },
+  {
+   "name": "S&P 500",
+   "kind": "index",
+   "what": "Suggested investment index",
+   "url": null,
+   "t": 884.0
+  }
+ ],
+ "tags": [
+  "ai",
+  "software engineering",
+  "careers",
+  "labor markets",
+  "personal finance"
+ ],
+ "original_title": "年薪50万美金还能赚多久？谷歌程序员的实话和退路",
+ "posted": "2026-12-28T07:10:57+00:00",
+ "avatar": "",
+ "watched": "whisper-large-v3-turbo",
+ "moments": [
+  {
+   "t": 50,
+   "caption": "AI编程流程"
+  },
+  {
+   "t": 142,
+   "caption": "AI系统设计对比"
+  },
+  {
+   "t": 337,
+   "caption": "隐性知识提取"
+  },
+  {
+   "t": 550,
+   "caption": "杰文斯悖论"
+  },
+  {
+   "t": 748,
+   "caption": "AI替代传导"
+  }
+ ],
+ "key": "BILI:BV1ea1fzsEQd",
+ "ai": "codex",
+ "model": ""
+}
